@@ -148,6 +148,7 @@ export interface GameSummary {
   topOkItem: { name: string; count: number } | null;
   misses: MissEntry[];
   newlyUnlockedCostumes: string[];
+  newlyUnlockedTitles?: string[];
 }
 
 export function calcRank(score: number, mode: GameMode): GameSummary['rank'] {

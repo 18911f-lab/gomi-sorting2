@@ -965,6 +965,144 @@ function buildCostume(
     trimBack.position.set(0, 0.72, -1.04);
     trimBack.rotation.x = -0.22;
     g.add(trimBack);
+  } else if (costume === 'sennin') {
+    // Dojo-exclusive Hermit Master (仙人) costume sculpted for the baguette tsuchineko loaf!
+    const whiskerWhite = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.0,
+      emissive: 0xf1f5f9,
+      emissiveIntensity: 0.14,
+    });
+    const indigoMat = new THREE.MeshStandardMaterial({ color: 0x222c47, roughness: 0.72 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xe5c46c,
+      emissive: 0x8f6b24,
+      emissiveIntensity: 0.16,
+      metalness: 0.65,
+      roughness: 0.3,
+    });
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: 0xb83227, roughness: 0.58 });
+    const washiMat = new THREE.MeshStandardMaterial({ color: 0xf5ebd1, roughness: 0.85 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x4b2e1e, roughness: 0.7 });
+
+    // Cute kotatsu mikan perched peacefully on top of head
+    const mikanG = new THREE.Group();
+    mikanG.position.set(0, 0.99, 0.44);
+    const mikan = new THREE.Mesh(
+      new THREE.SphereGeometry(0.19, 18, 14),
+      new THREE.MeshStandardMaterial({ color: 0xff8c1a, roughness: 0.48 }),
+    );
+    mikan.scale.set(1.08, 0.86, 1.08);
+    mikan.castShadow = castShadow;
+    mikanG.add(mikan);
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.032, 0.085, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3b6e22, roughness: 0.7 }),
+    );
+    stem.position.y = 0.15;
+    mikanG.add(stem);
+    const leaf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.088, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.55 }),
+    );
+    leaf.scale.set(1.35, 0.28, 0.65);
+    leaf.position.set(0.085, 0.18, 0.02);
+    leaf.rotation.z = 0.35;
+    mikanG.add(leaf);
+    g.add(mikanG);
+
+    // Wispy white sage eyebrows floating cleanly over the sleepy face
+    for (const side of [-1, 1] as const) {
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.22, 6, 12), whiskerWhite);
+      brow.position.set(side * 0.2, 0.69, 1.06);
+      brow.rotation.z = Math.PI * 0.5 - side * 0.26;
+      brow.rotation.y = side * -0.28;
+      g.add(brow);
+      const browTip = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.18, 8), whiskerWhite);
+      browTip.position.set(side * 0.36, 0.66, 0.99);
+      browTip.rotation.z = -side * 1.92;
+      browTip.rotation.y = side * -0.4;
+      g.add(browTip);
+    }
+
+    // Long curled hermit mustache flanking the ω mouth
+    for (const side of [-1, 1] as const) {
+      const stache = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.25, 6, 12), whiskerWhite);
+      stache.position.set(side * 0.21, 0.42, 1.12);
+      stache.rotation.z = Math.PI * 0.5 + side * 0.24;
+      stache.rotation.y = side * -0.34;
+      g.add(stache);
+      const curl = new THREE.Mesh(
+        new THREE.TorusGeometry(0.068, 0.024, 8, 14, Math.PI * 1.25),
+        whiskerWhite,
+      );
+      curl.position.set(side * 0.35, 0.41, 1.04);
+      curl.rotation.y = side * -0.45;
+      curl.rotation.z = side > 0 ? -0.4 : Math.PI + 0.4;
+      g.add(curl);
+    }
+
+    // Fluffy white chin beard tuft right under the mouth
+    const beardBase = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), whiskerWhite);
+    beardBase.scale.set(1.05, 0.95, 0.72);
+    beardBase.position.set(0, 0.27, 1.11);
+    g.add(beardBase);
+    const beardTip = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.22, 10), whiskerWhite);
+    beardTip.rotation.x = Math.PI - 0.18;
+    beardTip.position.set(0, 0.14, 1.13);
+    g.add(beardTip);
+
+    // Traditional indigo haori cape draped across the plump baguette back
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.065, 1.08), indigoMat);
+    cape.position.set(0, 0.85, -0.34);
+    cape.rotation.x = -0.2;
+    cape.castShadow = castShadow;
+    g.add(cape);
+    const goldHemBack = new THREE.Mesh(new THREE.BoxGeometry(1.21, 0.072, 0.12), goldMat);
+    goldHemBack.position.set(0, 0.74, -0.84);
+    goldHemBack.rotation.x = -0.2;
+    g.add(goldHemBack);
+    const goldHemFront = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.074, 0.11), goldMat);
+    goldHemFront.position.set(0, 0.95, 0.16);
+    goldHemFront.rotation.x = -0.2;
+    g.add(goldHemFront);
+
+    // Crimson & gold braided cord around the neck/shoulders
+    const cord = new THREE.Mesh(
+      new THREE.TorusGeometry(0.56, 0.042, 8, 28, Math.PI * 1.45),
+      crimsonMat,
+    );
+    cord.position.set(0, 0.61, 0.34);
+    cord.rotation.x = Math.PI * 0.42;
+    cord.rotation.z = Math.PI * 0.78;
+    g.add(cord);
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), goldMat);
+    clasp.position.set(0, 0.18, 0.98);
+    g.add(clasp);
+
+    // Rolled cream washi Tips scroll strapped diagonally across the haori cape
+    const scrollG = new THREE.Group();
+    scrollG.position.set(0, 0.92, -0.44);
+    scrollG.rotation.y = 0.28;
+    scrollG.rotation.x = -0.2;
+    const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.96, 16), washiMat);
+    roll.rotation.z = Math.PI * 0.5;
+    roll.castShadow = castShadow;
+    scrollG.add(roll);
+    for (const s of [-1, 1] as const) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.065, 14), woodMat);
+      cap.rotation.z = Math.PI * 0.5;
+      cap.position.x = s * 0.49;
+      scrollG.add(cap);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), goldMat);
+      knob.position.x = s * 0.54;
+      scrollG.add(knob);
+    }
+    const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.104, 0.11, 14), crimsonMat);
+    tie.rotation.z = Math.PI * 0.5;
+    scrollG.add(tie);
+    g.add(scrollG);
   }
 
   return { group: g, extraTextures };
@@ -1023,8 +1161,8 @@ export function createCatModel(
     if (accGroup) body.add(accGroup);
   }
 
-  // Dynamic collar bell when collar is enabled (skip for professor bow tie to avoid overlap)
-  if (collar.hex != null && config.costume !== 'professor') {
+  // Dynamic collar bell when collar is enabled (skip for professor bow tie & sennin beard to avoid overlap)
+  if (collar.hex != null && config.costume !== 'professor' && config.costume !== 'sennin') {
     const bell = new THREE.Mesh(
       new THREE.SphereGeometry(0.085, 12, 10),
       new THREE.MeshStandardMaterial({ color: 0xfde047, metalness: 0.85, roughness: 0.2 }),

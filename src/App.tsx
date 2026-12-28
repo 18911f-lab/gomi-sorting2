@@ -1,10 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flame, Hexagon, Package, Pause, Recycle, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
 import { CatEditorModal, CatEditorTab } from './components/CatEditorModal';
+import { DojoCodexModal } from './components/DojoCodexModal';
 import { PauseOverlay, ResultOverlay, TitleOverlay } from './components/Overlays';
 import { PracticeQuizOverlay } from './components/PracticeQuizOverlay';
 import { ScreenFxLayer } from './components/ScreenFxLayer';
+import { SenNekoScrollModal } from './components/SenNekoScrollModal';
 import { ShibuyaDictModal } from './components/ShibuyaDictModal';
+import {
+  type AchievementDef,
+  CODEX_UNLOCK_EVENT,
+  getCodexSummary,
+} from './game/achievements';
 import {
   CatConfig,
   getCatDisplayName,
@@ -33,10 +40,117 @@ export default function App() {
   const engineRef = useRef<TrashDunkEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [dictOpen, setDictOpen] = useState(false);
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [codexSummary, setCodexSummary] = useState(() => getCodexSummary());
+  const [unlockToast, setUnlockToast] = useState<{ titles: string[]; seal: string } | null>(null);
   const [catEditorOpen, setCatEditorOpen] = useState(false);
   const [catEditorTab, setCatEditorTab] = useState<CatEditorTab>('preset');
   const [catConfig, setCatConfig] = useState<CatConfig>(() => loadCatConfig());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadPlayerProgress());
+  const [dojoPromptAnim, setDojoPromptAnim] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('trashdunk.dojoPromptAnim') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [showDojoScrollOnStart, setShowDojoScrollOnStart] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      return window.localStorage.getItem('trashdunk.dojoScroll') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [dojoScrollOpen, setDojoScrollOpen] = useState(false);
+  const [dojoScrollMode, setDojoScrollMode] = useState<'loading' | 'peek'>('loading');
+  const lastDojoRoundRef = useRef<string | null>(null);
+  const [dojoRevealKey, setDojoRevealKey] = useState<string | null>(null);
+  const prevPhaseRef = useRef<string | null>(null);
+
+  const toggleDojoPromptAnim = () => {
+    setDojoPromptAnim((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('trashdunk.dojoPromptAnim', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleCloseDojoScroll = useCallback(() => {
+    setDojoScrollOpen(false);
+  }, []);
+
+  const refreshCodexSummary = useCallback(() => {
+    setCodexSummary(getCodexSummary());
+  }, []);
+
+  useEffect(() => {
+    let timer = 0;
+    const onUnlock = (e: Event) => {
+      const list = (e as CustomEvent<AchievementDef[]>).detail;
+      if (!Array.isArray(list) || list.length === 0) return;
+      setCodexSummary(getCodexSummary());
+      setUnlockToast({
+        titles: list.map((a) => a.title),
+        seal: list[0].sealChar,
+      });
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setUnlockToast(null), 3400);
+    };
+    window.addEventListener(CODEX_UNLOCK_EVENT, onUnlock);
+    return () => {
+      window.removeEventListener(CODEX_UNLOCK_EVENT, onUnlock);
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const toggleShowDojoScrollOnStart = () => {
+    setShowDojoScrollOnStart((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('trashdunk.dojoScroll', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!hud) return;
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = hud.phase;
+
+    if (hud.phase === 'title' || hud.phase === 'finished' || hud.mode !== 'practice') {
+      lastDojoRoundRef.current = null;
+      setDojoRevealKey(null);
+      setDojoScrollOpen(false);
+      return;
+    }
+    // Entering Practice Dojo from Title (works for both button click and Enter/Space start)
+    if (prevPhase === 'title' && hud.phase === 'playing' && showDojoScrollOnStart) {
+      setDojoScrollMode('loading');
+      setDojoScrollOpen(true);
+      setDojoRevealKey(null);
+      return;
+    }
+    if (hud.phase === 'paused' || dojoScrollOpen) {
+      setDojoRevealKey(null);
+      return;
+    }
+    if (hud.phase === 'playing' && hud.practiceStage === 'quiz' && hud.held) {
+      const key = `${hud.practiceRoom}:${hud.held.name}`;
+      if (lastDojoRoundRef.current !== key) {
+        lastDojoRoundRef.current = key;
+        setDojoRevealKey(key);
+      }
+    }
+  }, [hud, dojoScrollOpen, showDojoScrollOnStart]);
 
   // Touch joystick state (DOM ref driven for zero latency)
   const stickRef = useRef<HTMLDivElement | null>(null);
@@ -57,7 +171,7 @@ export default function App() {
   }, []);
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!hud || hud.phase !== 'playing') return;
+    if (!hud || hud.phase !== 'playing' || dojoScrollOpen) return;
     if ((e.target as HTMLElement).closest('button')) return;
     if (hud.mode === 'practice') {
       if (hud.practiceStage === 'quiz') {
@@ -278,7 +392,7 @@ export default function App() {
       )}
 
       {/* Shoji-frame rectangular selection UI for Practice Dojo */}
-      {isPlaying && isPractice && hud?.practiceDoorRect && (() => {
+      {isPlaying && !dojoScrollOpen && isPractice && hud?.practiceDoorRect && (() => {
         const rect = hud.practiceDoorRect;
         const accent = rect.isResultCorrect
           ? '#e5c46c'
@@ -708,8 +822,8 @@ export default function App() {
         </>
       )}
 
-      {/* Shoji-breaking Practice Dojo 4-panel overlay */}
-      {isPlaying && hud?.mode === 'practice' && hud.practiceStage && hud.held && (
+      {/* Shoji-breaking Practice Dojo top wooden plaque prompt (waits until Sen-neko scroll closes) */}
+      {isPlaying && !dojoScrollOpen && hud?.mode === 'practice' && hud.practiceStage && hud.held && (
         <PracticeQuizOverlay
           stage={hud.practiceStage}
           itemName={hud.held.name}
@@ -720,6 +834,9 @@ export default function App() {
           streak={hud.combo}
           answered={hud.practiceAnswered}
           correct={hud.practiceCorrect}
+          animateReveal={
+            dojoPromptAnim && dojoRevealKey === `${hud.practiceRoom}:${hud.held.name}`
+          }
           onChoose={(cat) => engineRef.current?.submitPracticeChoice(cat)}
           onNext={() => engineRef.current?.nextPracticeRound()}
         />
@@ -743,6 +860,11 @@ export default function App() {
           mode={hud.mode}
           bestScore={hud.bestScore}
           catName={getCatDisplayName(catConfig)}
+          equippedTitle={codexSummary.equippedTitle}
+          codexUnlocked={codexSummary.unlocked}
+          codexTotal={codexSummary.total}
+          dojoPromptAnim={dojoPromptAnim}
+          onToggleDojoPromptAnim={toggleDojoPromptAnim}
           onSelectMode={(m) => engineRef.current?.setMode(m)}
           onStart={() => {
             engineRef.current?.setPreviewMode(false);
@@ -750,6 +872,10 @@ export default function App() {
             engineRef.current?.startGame(hud.mode);
           }}
           onOpenDict={() => setDictOpen(true)}
+          onOpenCodex={() => {
+            refreshCodexSummary();
+            setCodexOpen(true);
+          }}
           onOpenCatEditor={() => {
             setProgress(loadPlayerProgress());
             setCatEditorTab('preset');
@@ -782,10 +908,26 @@ export default function App() {
       {hud?.phase === 'paused' && (
         <PauseOverlay
           isPractice={hud.mode === 'practice'}
+          dojoPromptAnim={dojoPromptAnim}
+          onToggleDojoPromptAnim={toggleDojoPromptAnim}
+          onOpenScroll={() => {
+            setDojoScrollMode('peek');
+            engineRef.current?.setPaused(false);
+            setDojoScrollOpen(true);
+          }}
           onResume={() => engineRef.current?.setPaused(false)}
           onFinish={() => engineRef.current?.finishPractice()}
           onRestart={() => engineRef.current?.startGame(hud.mode)}
           onTitle={() => engineRef.current?.returnToTitle()}
+        />
+      )}
+
+      {dojoScrollOpen && hud?.mode === 'practice' && hud.phase === 'playing' && (
+        <SenNekoScrollModal
+          mode={dojoScrollMode}
+          showOnStart={showDojoScrollOnStart}
+          onToggleShowOnStart={toggleShowDojoScrollOnStart}
+          onClose={handleCloseDojoScroll}
         />
       )}
 
@@ -795,6 +937,10 @@ export default function App() {
           onReplay={() => engineRef.current?.startGame(hud.mode)}
           onTitle={() => engineRef.current?.returnToTitle()}
           onOpenDict={() => setDictOpen(true)}
+          onOpenCodex={() => {
+            refreshCodexSummary();
+            setCodexOpen(true);
+          }}
           onOpenCostumes={() => {
             setProgress(loadPlayerProgress());
             setCatEditorTab('costume');
@@ -802,6 +948,33 @@ export default function App() {
             setCatEditorOpen(true);
             engineRef.current?.setPreviewMode(true);
           }}
+        />
+      )}
+
+      {/* Fleeting Japanese hanko unlock toast */}
+      {unlockToast && (
+        <div
+          className="fixed right-3 sm:right-5 z-[45] pointer-events-none flex items-center gap-2.5 px-3.5 py-2.5 rounded-[4px] border-2 border-[#e5c46c] bg-[#1a110d]/95 shadow-[0_10px_28px_rgba(0,0,0,0.7)]"
+          style={{ top: 'calc(64px + env(safe-area-inset-top, 0px))' }}
+        >
+          <span className="w-8 h-8 shrink-0 rounded-[3px] bg-[#b83227] text-[#faf2de] font-brush text-lg font-bold flex items-center justify-center rotate-[-4deg]">
+            {unlockToast.seal}
+          </span>
+          <div className="min-w-0">
+            <div className="font-wa text-[10px] font-bold tracking-[0.18em] text-[#f3d98b]">
+              称号開放！
+            </div>
+            <div className="font-wa text-sm font-extrabold text-[#faf2de] truncate max-w-[180px]">
+              {unlockToast.titles.join(' · ')}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {codexOpen && (
+        <DojoCodexModal
+          onClose={() => setCodexOpen(false)}
+          onTitleChange={refreshCodexSummary}
         />
       )}
 

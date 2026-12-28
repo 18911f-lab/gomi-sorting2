@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ArcadeAudio } from './audio';
+import { recordMatchCodex, recordPracticeCodexStep } from './achievements';
 import {
   CatConfig,
   getCostumeOption,
@@ -194,6 +195,9 @@ export class TrashDunkEngine {
   private okCount = 0;
   private burnOkCount = 0;
   private resOkCount = 0;
+  private nonburnOkCount = 0;
+  private otherOkCount = 0;
+  private okItemIds: Set<string> = new Set();
   private missCount = 0;
   private goldenDunks = 0;
   private okStats: Record<string, number> = {};
@@ -782,6 +786,9 @@ export class TrashDunkEngine {
     this.okCount = 0;
     this.burnOkCount = 0;
     this.resOkCount = 0;
+    this.nonburnOkCount = 0;
+    this.otherOkCount = 0;
+    this.okItemIds.clear();
     this.missCount = 0;
     this.goldenDunks = 0;
     this.okStats = {};
@@ -1217,9 +1224,18 @@ export class TrashDunkEngine {
       this.okCount++;
       if (cur.kind.category === 'burn') this.burnOkCount++;
       else if (cur.kind.category === 'res') this.resOkCount++;
+      else if (cur.kind.category === 'nonburn') this.nonburnOkCount++;
+      else this.otherOkCount++;
+      this.okItemIds.add(cur.kind.id);
       if (cur.gold) this.goldenDunks++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.okStats[cur.kind.name] = (this.okStats[cur.kind.name] || 0) + 1;
+      recordPracticeCodexStep({
+        category: cur.kind.category,
+        itemId: cur.kind.id,
+        room: this.practiceRoom,
+        streak: this.combo,
+      });
       const pts = 100 * this.combo * (cur.gold ? 2 : 1);
       this.score += pts;
 
@@ -1611,6 +1627,9 @@ export class TrashDunkEngine {
       this.okCount++;
       if (entity.kind.category === 'burn') this.burnOkCount++;
       else if (entity.kind.category === 'res') this.resOkCount++;
+      else if (entity.kind.category === 'nonburn') this.nonburnOkCount++;
+      else this.otherOkCount++;
+      this.okItemIds.add(entity.kind.id);
       if (entity.gold) this.goldenDunks++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.okStats[name] = (this.okStats[name] || 0) + 1;
@@ -1817,6 +1836,18 @@ export class TrashDunkEngine {
       score: this.score,
     });
 
+    const rank = calcRank(this.score, this.mode);
+    const newlyUnlockedTitles = recordMatchCodex({
+      nonburnOk: this.nonburnOkCount,
+      otherOk: this.otherOkCount,
+      okItemIds: Array.from(this.okItemIds),
+      okCount: this.okCount,
+      missCount: this.missCount,
+      rank,
+      isPractice: this.mode === 'practice',
+      maxShojiRoom: this.mode === 'practice' ? this.practiceRoom : 0,
+    }).map((a) => a.title);
+
     const total = this.okCount + this.missCount;
     this.summary = {
       mode: this.mode,
@@ -1825,7 +1856,7 @@ export class TrashDunkEngine {
       score: this.score,
       bestScore,
       isNewRecord,
-      rank: calcRank(this.score, this.mode),
+      rank,
       maxCombo: this.maxCombo,
       okCount: this.okCount,
       missCount: this.missCount,
@@ -1834,6 +1865,7 @@ export class TrashDunkEngine {
       topOkItem: topEntry ? { name: topEntry[0], count: topEntry[1] } : null,
       misses,
       newlyUnlockedCostumes: newlyUnlocked.map((id) => getCostumeOption(id).label),
+      newlyUnlockedTitles,
     };
     this.emitHud();
   }

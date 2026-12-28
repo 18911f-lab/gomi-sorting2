@@ -12,6 +12,7 @@ interface PracticeQuizOverlayProps {
   streak: number;
   answered: number;
   correct: number;
+  animateReveal: boolean;
   onChoose: (cat: TrashCategory) => void;
   onNext: () => void;
 }
@@ -23,6 +24,7 @@ export function PracticeQuizOverlay({
   room,
   result,
   streak,
+  animateReveal,
   onNext,
 }: PracticeQuizOverlayProps) {
   if (stage === 'breach' || stage === 'bounce') {
@@ -31,14 +33,31 @@ export function PracticeQuizOverlay({
 
   if (stage !== 'quiz' && stage !== 'result') return null;
 
+  const shouldSlam = stage === 'quiz' && animateReveal;
+  const slamKey = `${room}-${itemName}`;
+
   return (
     <>
-      {/* Top hanging wooden plaque (木札) prompt — keeps the cat & 4 shoji doors completely unobstructed */}
+      {/* Brief center gold/vermilion impact ring when the new prompt slams in */}
+      {shouldSlam && (
+        <div
+          key={`burst-${slamKey}`}
+          className="dojo-prompt-burst fixed left-1/2 top-[43%] z-[19] pointer-events-none w-44 h-44 sm:w-56 sm:h-56 rounded-full border-solid border-[#e5c46c]"
+          style={{
+            boxShadow: '0 0 36px rgba(229,196,108,0.65), inset 0 0 28px rgba(184,50,39,0.5)',
+          }}
+        />
+      )}
+
+      {/* Top hanging wooden plaque (木札) prompt — slams into center then glides cleanly to top */}
       <div
         className="fixed inset-x-0 z-20 flex flex-col items-center px-3 pointer-events-none"
         style={{ top: 'calc(58px + env(safe-area-inset-top, 0px))' }}
       >
-        <div className="pointer-events-auto relative wa-plaque w-full max-w-md sm:max-w-lg rounded-md border-2 border-[#c89e4b]/80 px-4 py-2.5 sm:px-5 sm:py-3 text-center">
+        <div
+          key={shouldSlam ? `slam-${slamKey}` : 'static-plaque'}
+          className={`${shouldSlam ? 'dojo-prompt-slam pointer-events-none ' : 'pointer-events-auto '}relative wa-plaque w-full max-w-md sm:max-w-lg rounded-md border-2 border-[#c89e4b]/80 px-4 py-2.5 sm:px-5 sm:py-3 text-center`}
+        >
           {/* Traditional gold-leaf corner rivets */}
           <span className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />
           <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />

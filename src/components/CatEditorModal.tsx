@@ -322,10 +322,14 @@ export function CatEditorModal({
                         <span className="text-xs font-black truncate">{cos.label}</span>
                         <span
                           className={`text-[10px] font-bold shrink-0 ${
-                            unlocked ? 'text-emerald-300' : 'text-amber-300'
+                            cos.dojoOnly
+                              ? 'text-[#f3d98b]'
+                              : unlocked
+                                ? 'text-emerald-300'
+                                : 'text-amber-300'
                           }`}
                         >
-                          {unlocked ? '開放済み' : '試着中'}
+                          {cos.dojoOnly ? '道場専用' : unlocked ? '開放済み' : '試着中'}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 truncate">{cos.sub}</div>

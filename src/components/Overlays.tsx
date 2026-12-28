@@ -1,4 +1,4 @@
-import { Award, BookOpen, Cat, Pause, Play, RotateCcw, Trophy } from 'lucide-react';
+import { Award, BookOpen, Cat, Pause, Play, RotateCcw, ScrollText, Trophy } from 'lucide-react';
 import { SHIBUYA_META } from '../game/shibuyaData';
 import { CATEGORY_META, GameMode, GameSummary, MODE_CONFIGS } from '../game/types';
 
@@ -6,9 +6,15 @@ interface TitleOverlayProps {
   mode: GameMode;
   bestScore: number;
   catName: string;
+  equippedTitle: string | null;
+  codexUnlocked: number;
+  codexTotal: number;
+  dojoPromptAnim: boolean;
+  onToggleDojoPromptAnim: () => void;
   onSelectMode: (m: GameMode) => void;
   onStart: () => void;
   onOpenDict: () => void;
+  onOpenCodex: () => void;
   onOpenCatEditor: () => void;
 }
 
@@ -18,9 +24,15 @@ export function TitleOverlay({
   mode,
   bestScore,
   catName,
+  equippedTitle,
+  codexUnlocked,
+  codexTotal,
+  dojoPromptAnim,
+  onToggleDojoPromptAnim,
   onSelectMode,
   onStart,
   onOpenDict,
+  onOpenCodex,
   onOpenCatEditor,
 }: TitleOverlayProps) {
   const cfg = MODE_CONFIGS[mode];
@@ -44,6 +56,12 @@ export function TitleOverlay({
         >
           分別ダンク <span className="font-num text-amber-400">DX</span>
         </h1>
+        {equippedTitle && (
+          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-[3px] bg-[#1a110d]/90 border border-[#e5c46c]/75 font-wa text-xs font-bold tracking-[0.12em] text-[#f3d98b] shadow-lg">
+            <Award className="w-3.5 h-3.5 text-[#e5c46c]" aria-hidden="true" />
+            称号: {equippedTitle}
+          </div>
+        )}
       </div>
 
       {/* Bottom control card keeping the live warm-up cat & arena hoops visible in center */}
@@ -109,7 +127,7 @@ export function TitleOverlay({
           })}
         </div>
 
-        <div className="text-xs text-slate-300 text-center mb-5 flex items-center justify-center gap-2">
+        <div className="text-xs text-slate-300 text-center mb-3 flex items-center justify-center gap-2">
           <span>{cfg.sublabel}</span>
           {bestScore > 0 && (
             <>
@@ -121,6 +139,23 @@ export function TitleOverlay({
             </>
           )}
         </div>
+
+        {mode === 'practice' && (
+          <div className="mb-3.5 flex items-center justify-between gap-2 rounded-lg border border-[#c89e4b]/35 bg-[#1b120e]/85 px-3 py-1.5 text-xs">
+            <span className="font-wa font-bold text-[#efe3c8]">お題の登場演出</span>
+            <button
+              type="button"
+              onClick={onToggleDojoPromptAnim}
+              className={`px-2.5 py-1 rounded font-wa font-bold text-[11px] border cursor-pointer transition-colors whitespace-nowrap ${
+                dojoPromptAnim
+                  ? 'bg-[#b83227] border-[#e5c46c]/80 text-[#faf2de]'
+                  : 'bg-slate-800 border-white/15 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              {dojoPromptAnim ? '中央→上（ON）' : '最初から上（OFF）'}
+            </button>
+          </div>
+        )}
 
         <div className="flex gap-2">
           <button
@@ -141,7 +176,14 @@ export function TitleOverlay({
         </div>
 
         <div className="mt-3.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-          <span>WASD移動 · Shiftダッシュ · Space拾う/ダンク</span>
+          <button
+            type="button"
+            onClick={onOpenCodex}
+            className="shrink-0 inline-flex items-center gap-1 text-[#f3d98b] hover:text-[#faf2de] font-wa font-bold cursor-pointer whitespace-nowrap"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-[#e5c46c]" aria-hidden="true" />
+            皆伝帳({codexUnlocked}/{codexTotal})
+          </button>
           <button
             type="button"
             onClick={onOpenDict}
@@ -158,13 +200,25 @@ export function TitleOverlay({
 
 interface PauseOverlayProps {
   isPractice?: boolean;
+  dojoPromptAnim?: boolean;
+  onToggleDojoPromptAnim?: () => void;
+  onOpenScroll?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onFinish?: () => void;
   onTitle: () => void;
 }
 
-export function PauseOverlay({ isPractice, onResume, onRestart, onFinish, onTitle }: PauseOverlayProps) {
+export function PauseOverlay({
+  isPractice,
+  dojoPromptAnim = true,
+  onToggleDojoPromptAnim,
+  onOpenScroll,
+  onResume,
+  onRestart,
+  onFinish,
+  onTitle,
+}: PauseOverlayProps) {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060f19]/80 p-4">
       <div className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#0b1826] p-6 text-center shadow-2xl">
@@ -172,6 +226,22 @@ export function PauseOverlay({ isPractice, onResume, onRestart, onFinish, onTitl
           <Pause className="w-5 h-5 text-amber-400" aria-hidden="true" />
           一時停止
         </div>
+        {isPractice && onToggleDojoPromptAnim && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-[#c89e4b]/40 bg-[#1a110d]/90 px-3 py-2 text-xs">
+            <span className="font-wa font-bold text-[#efe3c8]">お題演出</span>
+            <button
+              type="button"
+              onClick={onToggleDojoPromptAnim}
+              className={`px-2.5 py-1 rounded font-wa font-bold text-[11px] border cursor-pointer transition-colors whitespace-nowrap ${
+                dojoPromptAnim
+                  ? 'bg-[#b83227] border-[#e5c46c]/80 text-[#faf2de]'
+                  : 'bg-slate-800 border-white/15 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              {dojoPromptAnim ? '中央→上（ON）' : '最初から上（OFF）'}
+            </button>
+          </div>
+        )}
         <div className="flex flex-col gap-2.5">
           <button
             onClick={onResume}
@@ -179,6 +249,15 @@ export function PauseOverlay({ isPractice, onResume, onRestart, onFinish, onTitl
           >
             ゲームに戻る
           </button>
+          {isPractice && onOpenScroll && (
+            <button
+              type="button"
+              onClick={onOpenScroll}
+              className="w-full py-2 px-4 rounded-xl bg-[#2c1e16] hover:bg-[#3d2a1f] border border-[#c89e4b]/60 text-[#f3d98b] font-wa font-bold text-sm cursor-pointer whitespace-nowrap"
+            >
+              仙ネコのTips巻物を見る
+            </button>
+          )}
           {isPractice && onFinish && (
             <button
               onClick={onFinish}
@@ -210,6 +289,7 @@ interface ResultOverlayProps {
   onReplay: () => void;
   onTitle: () => void;
   onOpenDict: () => void;
+  onOpenCodex: () => void;
   onOpenCostumes: () => void;
 }
 
@@ -218,6 +298,7 @@ export function ResultOverlay({
   onReplay,
   onTitle,
   onOpenDict,
+  onOpenCodex,
   onOpenCostumes,
 }: ResultOverlayProps) {
   const rankColor =
@@ -292,7 +373,7 @@ export function ResultOverlay({
 
         {/* Newly unlocked costume banner */}
         {summary.newlyUnlockedCostumes.length > 0 && (
-          <div className="mb-4 rounded-xl border border-amber-300/60 bg-amber-400/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div className="mb-3 rounded-xl border border-amber-300/60 bg-amber-400/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[11px] font-black text-amber-300">
                 新しいいしょう開放！
@@ -307,6 +388,27 @@ export function ResultOverlay({
               className="shrink-0 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
             >
               着替える
+            </button>
+          </div>
+        )}
+
+        {/* Newly unlocked dojo title banner */}
+        {summary.newlyUnlockedTitles && summary.newlyUnlockedTitles.length > 0 && (
+          <div className="mb-4 rounded-xl border border-[#e5c46c]/75 bg-[#2a1b14]/90 px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-wa text-[11px] font-bold text-[#f3d98b] tracking-wider">
+                新しい道場称号を開放！
+              </div>
+              <div className="font-wa text-sm font-extrabold text-[#faf2de] truncate">
+                {summary.newlyUnlockedTitles.join(' · ')}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCodex}
+              className="shrink-0 py-1.5 px-3 rounded-[3px] bg-[#b83227] hover:bg-[#cc3c30] border border-[#e5c46c]/80 text-[#faf2de] font-wa text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              皆伝帳へ
             </button>
           </div>
         )}

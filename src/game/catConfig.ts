@@ -10,7 +10,8 @@ export type CatCostumeId =
   | 'professor'
   | 'firefighter'
   | 'eco'
-  | 'goldking';
+  | 'goldking'
+  | 'sennin';
 export type CatChonk = 'slim' | 'normal' | 'chonky';
 
 export interface PlayerProgress {
@@ -29,6 +30,7 @@ export interface CatCostumeOption {
   sub: string;
   conditionLabel: string;
   swatch: string;
+  dojoOnly?: boolean;
 }
 
 export interface CatCoatPalette {
@@ -276,6 +278,14 @@ export const CAT_COSTUMES: CatCostumeOption[] = [
     conditionLabel: '黄金5回 / BEST2500',
     swatch: '#fbbf24',
   },
+  {
+    id: 'sennin',
+    label: '仙人',
+    sub: '白眉＆ひげ＆羽織＆巻物',
+    conditionLabel: '道場専用',
+    swatch: '#273558',
+    dojoOnly: true,
+  },
 ];
 
 export const CAT_CHONKS: Array<{ id: CatChonk; label: string; sx: number; sy: number; sz: number }> = [
@@ -469,6 +479,8 @@ export function isCostumeUnlocked(id: CatCostumeId, p: PlayerProgress): boolean 
       return p.totalDunks >= 25;
     case 'goldking':
       return p.totalGoldOk >= 5 || p.bestScore >= 2500;
+    case 'sennin':
+      return true;
   }
 }
 
@@ -494,6 +506,8 @@ export function getCostumeProgress(
       return p.bestScore >= 2500
         ? { current: 5, target: 5, label: 'BEST 2500達成' }
         : { current: Math.min(5, p.totalGoldOk), target: 5, label: `黄金 ${Math.min(5, p.totalGoldOk)}/5` };
+    case 'sennin':
+      return { current: 1, target: 1, label: '道場専用' };
   }
 }
 
@@ -557,7 +571,9 @@ export function getCatDisplayName(cfg: CatConfig): string {
 export function randomCatConfig(progress?: PlayerProgress): CatConfig {
   const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
   const p = progress ?? loadPlayerProgress();
-  const unlockedCostumes = CAT_COSTUMES.filter((c) => isCostumeUnlocked(c.id, p)).map((c) => c.id);
+  const unlockedCostumes = CAT_COSTUMES.filter(
+    (c) => !c.dojoOnly && isCostumeUnlocked(c.id, p),
+  ).map((c) => c.id);
   return {
     presetId: null,
     coatId: pick(CAT_COATS).id,
