@@ -51,10 +51,10 @@ export function TitleOverlay({
         <p className="text-sm text-slate-200 leading-relaxed text-center mb-4">
           {mode === 'practice' ? (
             <>
-              <span className="font-bold text-sky-300">拾う部屋</span>でゴミを拾うと奥の部屋へジャンプ！
+              別空間の<span className="font-bold text-amber-300">分別障子道場</span>で全{SHIBUYA_META.totalItems}品目に挑戦！
               <br />
-              <span className="text-amber-300 font-bold">
-                4択パネルで全{SHIBUYA_META.totalItems}品目の分別をじっくり練習
+              <span className="text-sky-300 font-bold">
+                壁一面の4択障子を破って、奥に待つ新たなゴミへ進もう
               </span>
             </>
           ) : (
@@ -136,7 +136,7 @@ export function TitleOverlay({
             className="flex-1 py-3.5 px-6 rounded-xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 text-slate-950 font-black text-lg tracking-wide flex items-center justify-center gap-2 shadow-[0_5px_0_#92400e] transition-all cursor-pointer whitespace-nowrap"
           >
             <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-            試合スタート
+            {mode === 'practice' ? '道場へ入る' : '試合スタート'}
           </button>
         </div>
 

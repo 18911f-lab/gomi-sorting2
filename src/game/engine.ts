@@ -18,6 +18,7 @@ import {
   HoopRig,
   TrashVisual,
 } from './models';
+import { createPracticeCorridor, PracticeCorridorBundle } from './practiceCorridor';
 import { createShadowTexture } from './textures';
 import { Software3DRenderer } from './softwareRenderer';
 import {
@@ -98,6 +99,10 @@ const _v2 = new THREE.Vector3();
 const _bgBright = new THREE.Color(0x0c1926);
 const _bgDim = new THREE.Color(0x02050d);
 const _bgCur = new THREE.Color(0x0c1926);
+const _bgDojo = new THREE.Color(0x231915);
+const _bgDojoDim = new THREE.Color(0x0d0807);
+const _raycaster = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
 const NYAN_COLORS = [0xff1e4d, 0xff9900, 0xffe600, 0x33ff57, 0x00b4ff, 0x9b5cff];
 const NYAN_SEGMENTS = 16;
 const PRACTICE_CATS: TrashCategory[] = ['burn', 'res', 'nonburn', 'other'];
@@ -135,6 +140,9 @@ export class TrashDunkEngine {
   private keyLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
   private arena!: ArenaBundle;
+  private corridor!: PracticeCorridorBundle;
+  private washiGeo!: THREE.BoxGeometry;
+  private washiMat!: THREE.MeshBasicMaterial;
   private cat!: CatRig;
   private catShadow!: THREE.Mesh;
   private maxAnisotropy = 4;
@@ -151,6 +159,7 @@ export class TrashDunkEngine {
 
   // Shared particle geometries & materials
   private confettiGeo!: THREE.BoxGeometry;
+  private streamerGeo!: THREE.BoxGeometry;
   private dustGeo!: THREE.SphereGeometry;
   private sparkGeo!: THREE.OctahedronGeometry;
   private ringGeo!: THREE.RingGeometry;
@@ -173,6 +182,8 @@ export class TrashDunkEngine {
   private popups: WorldPopup[] = [];
   private nextId = 1;
   private nextCalloutId = 1;
+  private nextComboEventId = 1;
+  private comboEvent: HudSnapshot['comboEvent'] = null;
 
   // State
   private phase: GamePhase = 'title';
@@ -205,11 +216,16 @@ export class TrashDunkEngine {
   private dunk: DunkState | null = null;
   private hitstop = 0;
   private shake = 0;
+  private shakeRoll = 0;
+  private fovKick = 0;
+  private screenFlashAlpha = 0;
+  private screenFlashColor = '#fde047';
   private crowdWaveTime = -999;
   private dunkFlash = 0;
   private dunkGoldFlash = false;
   private houseDim = 0;
   private feverSparkTimer = 0;
+  private feverCannonTimer = 0;
   private bannerText = '';
   private bannerTimer = 0;
   private lastCallout: HudSnapshot['lastCallout'] = null;
@@ -229,6 +245,13 @@ export class TrashDunkEngine {
   private practiceResult: PracticeResultInfo | null = null;
   private practiceAnswered = 0;
   private practiceCorrect = 0;
+  private practiceRoom = 1;
+  private practiceTargetDoor: TrashCategory = 'burn';
+  private practiceBrokenMid = false;
+  private practiceBouncedMid = false;
+  private practiceCurrentItem: { kind: TrashKind; gold: boolean; visual: TrashVisual } | null = null;
+  private practiceNextItem: { kind: TrashKind; gold: boolean; visual: TrashVisual } | null = null;
+  private practiceItemGroup!: THREE.Group;
 
   // Input
   private keys: Record<string, boolean> = {};
@@ -384,6 +407,15 @@ export class TrashDunkEngine {
     // Build stadium arena & sorting hoops for initial mode
     this.rebuildArena(MODE_CONFIGS[this.mode].hoopCount === 4);
 
+    // Build dedicated Japanese modern Shoji Corridor for Practice Mode
+    this.corridor = createPracticeCorridor(maxAnisotropy);
+    this.scene.add(this.corridor.group);
+    this.practiceItemGroup = new THREE.Group();
+    this.corridor.group.add(this.practiceItemGroup);
+    this.washiGeo = new THREE.BoxGeometry(0.46, 0.34, 0.03);
+    this.washiMat = new THREE.MeshBasicMaterial({ color: 0xfff8e7 });
+    this.syncEnvironmentVisibility();
+
     // Build hero cat
     this.cat = createCatModel(maxAnisotropy, !this.isSoftwareGl && !this.useCanvas2D, this.catConfig);
     this.cat.root.position.copy(this.catPos);
@@ -413,30 +445,44 @@ export class TrashDunkEngine {
       this.arcBeads.push(m);
     }
 
-    // Shared particle assets
-    this.confettiGeo = new THREE.BoxGeometry(0.24, 0.24, 0.04);
+    // Shared particle assets (high-saturation arcade neon palette)
+    this.confettiGeo = new THREE.BoxGeometry(0.28, 0.28, 0.045);
+    this.streamerGeo = new THREE.BoxGeometry(0.11, 0.62, 0.04);
     this.dustGeo = new THREE.SphereGeometry(0.22, 6, 6);
-    this.sparkGeo = new THREE.OctahedronGeometry(0.18, 0);
-    this.sparkGeo.scale(0.55, 2.2, 0.55);
-    this.ringGeo = new THREE.RingGeometry(0.75, 1.08, 32);
-    this.confettiMats = [0xfbbf24, 0x38bdf8, 0xfb7185, 0x34d399, 0xf8fafc, 0xc084fc].map(
-      (c) => new THREE.MeshBasicMaterial({ color: c }),
-    );
-    this.sparkMats = [0xfef08a, 0x38bdf8, 0xfb7185, 0x34d399, 0xffffff].map(
+    this.sparkGeo = new THREE.OctahedronGeometry(0.22, 0);
+    this.sparkGeo.scale(0.55, 2.35, 0.55);
+    this.ringGeo = new THREE.RingGeometry(0.72, 1.12, 36);
+    this.confettiMats = [
+      0xffe033, // solar gold
+      0x00e5ff, // electric cyan
+      0xff2e97, // hot magenta
+      0x39ff14, // neon lime
+      0xff6b35, // vivid orange
+      0xb56bff, // violet
+      0xffffff, // crisp white
+    ].map((c) => new THREE.MeshBasicMaterial({ color: c }));
+    this.sparkMats = [
+      0xfff59d, // bright gold
+      0x00e5ff, // electric cyan
+      0xff3fa4, // neon pink
+      0x4ade80, // vivid emerald
+      0xc084fc, // violet glow
+      0xffffff, // pure white
+    ].map(
       (c) =>
         new THREE.MeshBasicMaterial({
           color: c,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.98,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
     );
     this.dustMat = new THREE.MeshBasicMaterial({ color: 0xffe4c4, transparent: true, opacity: 0.55 });
     this.goldSparkMat = new THREE.MeshBasicMaterial({
-      color: 0xfde047,
+      color: 0xffe033,
       transparent: true,
-      opacity: 0.95,
+      opacity: 1,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -590,22 +636,39 @@ export class TrashDunkEngine {
           return;
         }
         if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
           this.submitPracticeChoice(this.practiceSelected ?? 'burn');
           return;
         }
         return;
       }
-      if (this.practiceStage === 'result' && (e.code === 'Space' || e.code === 'Enter')) {
-        e.preventDefault();
-        this.nextPracticeRound();
-        return;
+      if (this.practiceStage === 'result') {
+        const keyMap: Record<string, TrashCategory> = {
+          Digit1: 'burn',
+          Numpad1: 'burn',
+          Digit2: 'res',
+          Numpad2: 'res',
+          Digit3: 'nonburn',
+          Numpad3: 'nonburn',
+          Digit4: 'other',
+          Numpad4: 'other',
+        };
+        const direct = keyMap[e.code];
+        const matchesCorrect = Boolean(direct && this.practiceResult?.correct === direct);
+        if (e.code === 'Space' || e.code === 'Enter' || matchesCorrect) {
+          e.preventDefault();
+          this.nextPracticeRound();
+          return;
+        }
       }
     }
 
-    if (e.code === 'Space' && !e.repeat) {
+    const fromButton = Boolean((e.target as HTMLElement | null)?.closest('button'));
+    if ((e.code === 'Space' || (e.code === 'Enter' && !fromButton)) && !e.repeat) {
       if (this.phase === 'title') {
+        e.preventDefault();
         this.startGame(this.mode);
-      } else if (this.phase === 'playing') {
+      } else if (this.phase === 'playing' && e.code === 'Space') {
         this.triggerAction();
       }
     }
@@ -685,6 +748,10 @@ export class TrashDunkEngine {
       this.clearTrashes();
       this.spawnInitialTrash();
     }
+    if (mode === 'practice' && !this.practiceCurrentItem) {
+      this.preparePracticeItems();
+    }
+    this.syncEnvironmentVisibility();
     this.emitHud();
   }
 
@@ -730,11 +797,16 @@ export class TrashDunkEngine {
     this.dunk = null;
     this.hitstop = 0;
     this.shake = 0;
+    this.shakeRoll = 0;
+    this.fovKick = 0;
+    this.screenFlashAlpha = 0;
+    this.comboEvent = null;
     this.crowdWaveTime = this.elapsed;
     this.dunkFlash = 0;
     this.dunkGoldFlash = false;
     this.houseDim = 0;
     this.feverSparkTimer = 0;
+    this.feverCannonTimer = 0;
     this.nyanScale = 0;
     this.nyanSparkTimer = 0;
     this.resetNyanTrail();
@@ -747,16 +819,26 @@ export class TrashDunkEngine {
     this.scanLockPlayed = false;
     this.hasMoved = false;
     this.summary = null;
-    this.practiceStage = this.mode === 'practice' ? 'pickup' : null;
+    this.practiceStage = this.mode === 'practice' ? 'quiz' : null;
     this.practiceFlyP = 0;
     this.practiceSelected = 'burn';
     this.practiceResult = null;
     this.practiceAnswered = 0;
     this.practiceCorrect = 0;
+    this.practiceRoom = 1;
+    this.practiceBrokenMid = false;
+    this.practiceBouncedMid = false;
 
-    this.catPos.set(0, 0, 7.5);
+    if (this.mode === 'practice') {
+      this.corridor.resetDoors();
+      this.preparePracticeItems();
+      this.catPos.set(0, 0, 3.6);
+      this.catYaw = Math.PI;
+    } else {
+      this.catPos.set(0, 0, 7.5);
+      this.catYaw = Math.PI;
+    }
     this.catVel.set(0, 0, 0);
-    this.catYaw = Math.PI;
     this.squashY = 1;
     this.squashVel = 0;
     this.rollAngle = 0;
@@ -771,11 +853,12 @@ export class TrashDunkEngine {
     }
 
     this.phase = 'playing';
-    this.spawnInitialTrash();
+    this.syncEnvironmentVisibility();
     if (this.mode === 'practice') {
-      this.showBanner('ゴミを拾って奥の部屋へ！', 2.2);
-      this.showCallout('PICK UP!', '#38bdf8');
+      this.showBanner('第1の間 · 障子を選んで突き破ろう！', 2.2);
+      this.showCallout('いざ、分別！', '#fde047');
     } else {
+      this.spawnInitialTrash();
       this.showBanner('TIP OFF!', 1.8);
       this.showCallout('TIP OFF!', '#fbbf24');
     }
@@ -794,10 +877,17 @@ export class TrashDunkEngine {
     this.spawnInitialTrash();
     this.dunkFlash = 0;
     this.houseDim = 0;
+    this.screenFlashAlpha = 0;
+    this.shake = 0;
+    this.shakeRoll = 0;
+    this.fovKick = 0;
+    this.comboEvent = null;
     this.nyanScale = 0;
     this.resetNyanTrail();
     this.practiceStage = null;
     this.practiceResult = null;
+    this.corridor?.resetDoors();
+    this.syncEnvironmentVisibility();
     this.catPos.set(0, 0, 4.5);
     this.catYaw = 0;
     this.emitHud();
@@ -969,105 +1059,205 @@ export class TrashDunkEngine {
     }
   }
 
+  private syncEnvironmentVisibility() {
+    if (!this.corridor || !this.arena) return;
+    const isDojo = this.mode === 'practice' && !this.previewMode;
+    this.arena.group.visible = !isDojo;
+    for (const h of this.hoops) {
+      h.root.visible = !isDojo;
+    }
+    this.corridor.group.visible = isDojo;
+    for (const t of this.trashes) {
+      t.visual.group.visible = !isDojo;
+      t.shadow.visible = !isDojo;
+    }
+    if (isDojo) {
+      for (const b of this.arcBeads) b.visible = false;
+    }
+  }
+
+  private rollPracticeTrash(excludeName?: string): { kind: TrashKind; gold: boolean; visual: TrashVisual } {
+    const categories: TrashCategory[] = ['burn', 'res', 'nonburn', 'other'];
+    const targetCat = categories[Math.floor(Math.random() * categories.length)];
+    const pool = HARD_TRASH_KINDS.filter((k) => k.category === targetCat && k.name !== excludeName);
+    const kind = pool[Math.floor(Math.random() * pool.length)] ?? HARD_TRASH_KINDS[0];
+    const gold = Math.random() < MODE_CONFIGS.practice.goldChance;
+    const visual = createTrashModel(kind.modelId, gold, !this.isSoftwareGl);
+    visual.group.scale.setScalar(1.38);
+    return { kind, gold, visual };
+  }
+
+  private clearPracticeItems() {
+    if (this.practiceCurrentItem) {
+      this.practiceItemGroup.remove(this.practiceCurrentItem.visual.group);
+      this.practiceCurrentItem = null;
+    }
+    if (this.practiceNextItem) {
+      this.practiceItemGroup.remove(this.practiceNextItem.visual.group);
+      this.practiceNextItem = null;
+    }
+  }
+
+  private preparePracticeItems() {
+    this.clearPracticeItems();
+    this.practiceCurrentItem = this.rollPracticeTrash();
+    this.practiceCurrentItem.visual.group.position.copy(this.corridor.frontPedestalPos);
+    this.practiceItemGroup.add(this.practiceCurrentItem.visual.group);
+
+    this.practiceNextItem = this.rollPracticeTrash(this.practiceCurrentItem.kind.name);
+    this.practiceNextItem.visual.group.position.copy(this.corridor.backPedestalPos);
+    this.practiceItemGroup.add(this.practiceNextItem.visual.group);
+  }
+
+  private advancePracticeRoom() {
+    if (this.practiceCurrentItem) {
+      this.practiceItemGroup.remove(this.practiceCurrentItem.visual.group);
+    }
+    this.practiceCurrentItem = this.practiceNextItem;
+    if (this.practiceCurrentItem) {
+      this.practiceCurrentItem.visual.group.position.copy(this.corridor.frontPedestalPos);
+    }
+    this.practiceNextItem = this.rollPracticeTrash(this.practiceCurrentItem?.kind.name);
+    this.practiceNextItem.visual.group.position.copy(this.corridor.backPedestalPos);
+    this.practiceItemGroup.add(this.practiceNextItem.visual.group);
+
+    this.practiceRoom++;
+    this.corridor.resetDoors();
+    this.practiceResult = null;
+    this.practiceStage = 'quiz';
+    this.catPos.set(0, 0, 3.6);
+    this.catYaw = Math.PI;
+    this.cat.body.rotation.set(0, 0, 0);
+    this.squashY = 0.78;
+    this.squashVel = 3.8;
+    this.emitHud();
+  }
+
+  private spawnWashiBurst(x: number, y: number, z: number, colorHex: number, count: number) {
+    const cap = this.isSoftwareGl ? Math.ceil(count * 0.45) : count;
+    for (let i = 0; i < cap; i++) {
+      const isWhite = i % 3 !== 0;
+      const mat = isWhite
+        ? this.washiMat
+        : i % 2 === 0
+          ? this.goldSparkMat
+          : this.confettiMats[i % this.confettiMats.length];
+      const geo = isWhite ? this.washiGeo : this.sparkGeo;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 2.2, y + (Math.random() - 0.5) * 3.4, z);
+      const scale = isWhite ? 0.8 + Math.random() * 1.15 : 0.95 + Math.random() * 0.9;
+      mesh.scale.setScalar(scale);
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 11.5,
+        vy: 1.5 + Math.random() * 8.2,
+        vz: -(4.2 + Math.random() * 11.5), // burst strongly FORWARD into the next room!
+        vrx: (Math.random() - 0.5) * 20,
+        vry: (Math.random() - 0.5) * 20,
+        life: 0,
+        maxLife: 0.95 + Math.random() * 0.85,
+        gravity: isWhite ? 6.8 : 9.2,
+        scale,
+      });
+    }
+    this.spawnShockwave(x, y, z + 0.1, colorHex, 6.2, false);
+    this.spawnShockwave(x, y, z + 0.15, 0xfff8e7, 4.6, false);
+  }
+
+  public pickShojiAt(clientX: number, clientY: number): boolean {
+    if (this.phase !== 'playing' || this.mode !== 'practice' || this.practiceStage !== 'quiz') {
+      return false;
+    }
+    const rect = this.container.getBoundingClientRect();
+    _ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    _ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+    _raycaster.setFromCamera(_ndc, this.camera);
+    const hits = _raycaster.intersectObjects(this.corridor.pickables, false);
+    if (hits.length > 0) {
+      const cat = hits[0].object.userData.shojiCat as TrashCategory | undefined;
+      if (cat) {
+        this.submitPracticeChoice(cat);
+        return true;
+      }
+    }
+    return false;
+  }
+
   public submitPracticeChoice(cat: TrashCategory) {
     if (this.phase !== 'playing' || this.mode !== 'practice' || this.practiceStage !== 'quiz') return;
-    if (!this.held) return;
+    const cur = this.practiceCurrentItem;
+    if (!cur) return;
     this.audio.unlock();
 
-    const { entity } = this.held;
-    const isCorrect = entity.kind.category === cat;
-    const hoop = this.hoops.find((h) => h.category === cat) ?? this.hoops[0];
-    const rightHoop = this.hoops.find((h) => h.category === entity.kind.category) ?? this.hoops[0];
+    const isCorrect = cur.kind.category === cat;
+    const door = this.corridor.doors.find((d) => d.category === cat) ?? this.corridor.doors[0];
 
     this.practiceSelected = cat;
+    this.practiceTargetDoor = cat;
     this.practiceAnswered++;
     this.practiceResult = {
       picked: cat,
-      correct: entity.kind.category,
+      correct: cur.kind.category,
       isCorrect,
-      itemName: entity.kind.name,
-      officialCategory: entity.kind.officialCategory,
-      shortDesc: entity.kind.shortDesc,
-      tip: entity.kind.tip,
+      itemName: cur.kind.name,
+      officialCategory: cur.kind.officialCategory,
+      shortDesc: cur.kind.shortDesc,
+      tip: cur.kind.tip,
     };
+
+    this.practiceFlyP = 0;
+    this.practiceFlyFrom.copy(this.catPos);
+    this.practiceBrokenMid = false;
+    this.practiceBouncedMid = false;
 
     if (isCorrect) {
       this.practiceCorrect++;
       this.combo++;
       this.okCount++;
-      if (entity.kind.category === 'burn') this.burnOkCount++;
-      else if (entity.kind.category === 'res') this.resOkCount++;
-      if (entity.gold) this.goldenDunks++;
+      if (cur.kind.category === 'burn') this.burnOkCount++;
+      else if (cur.kind.category === 'res') this.resOkCount++;
+      if (cur.gold) this.goldenDunks++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-      this.okStats[entity.kind.name] = (this.okStats[entity.kind.name] || 0) + 1;
-      const pts = 100 * this.combo * (entity.gold ? 2 : 1);
+      this.okStats[cur.kind.name] = (this.okStats[cur.kind.name] || 0) + 1;
+      const pts = 100 * this.combo * (cur.gold ? 2 : 1);
       this.score += pts;
 
-      this.dunkFlash = 1.0;
-      this.dunkGoldFlash = entity.gold || this.combo >= 5;
-      this.houseDim = 0.88;
-      this.rimFlashLight.position.set(hoop.x, 4.1, -13.1);
-      this.rimFlashLight.color.setHex(entity.gold ? 0xfde047 : CATEGORY_META[cat].hex);
-      this.rimFlashLight.intensity = 42;
-      this.crowdWaveTime = this.elapsed;
-      this.squashY = 0.72;
-      this.squashVel = 5.4;
-      this.happyTimer = 1.4;
-      hoop.bend = 1.0;
-      hoop.netWave = 1.25;
-
-      const hoopHex = entity.gold ? 0xfde047 : CATEGORY_META[cat].hex;
-      this.spawnBurst(hoop.x, 3.85, -13.8, 34, entity.gold ? 'gold' : 'confetti');
-      this.spawnBurst(hoop.x, 3.9, -13.6, 16, 'spark');
-      this.spawnShockwave(hoop.x, 3.9, -13.78, hoopHex, 5.2, true);
-      this.addPopup(`+${pts}`, hoop.x, 5.2, -13.6, entity.gold ? '#fde047' : '#34d399', '正解!');
-
-      if (this.combo === 5) {
-        this.showCallout('FEVER! NYAN!!', '#ff85c8');
-        this.audio.playFeverStart();
-        this.resetNyanTrail();
-      } else {
-        this.showCallout('正解！', '#34d399');
-      }
-      this.audio.playDunk(this.combo, entity.gold, false);
+      this.practiceFlyTo.set(0, 0, -this.corridor.roomDepth + 3.6);
+      this.practiceStage = 'breach';
+      this.squashY = 1.24;
+      this.squashVel = 2.8;
+      this.happyTimer = 1.2;
+      this.audio.playJump(false);
     } else {
       this.combo = 0;
       this.missCount++;
-      this.missStats[entity.kind.name] = (this.missStats[entity.kind.name] || 0) + 1;
-      this.shake = 0.28;
-      this.squashY = 0.84;
-      this.squashVel = -1.6;
-      rightHoop.bend = 0.55;
-      this.addPopup(
-        `正: ${CATEGORY_META[entity.kind.category].label}`,
-        rightHoop.x,
-        5.0,
-        -13.6,
-        '#34d399',
-      );
-      this.showCallout('おしい！', '#fb7185');
-      this.audio.playMiss();
+      this.missStats[cur.kind.name] = (this.missStats[cur.kind.name] || 0) + 1;
+      this.practiceFlyTo.set(door.x * 0.72, 0, this.corridor.shojiZ + 2.2);
+      this.practiceStage = 'bounce';
+      this.squashY = 1.18;
+      this.squashVel = 1.8;
+      this.audio.playJump(false);
     }
 
-    this.practiceStage = 'result';
     this.emitHud();
   }
 
   public nextPracticeRound() {
     if (this.phase !== 'playing' || this.mode !== 'practice' || this.practiceStage !== 'result') return;
     this.audio.unlock();
-    if (this.held) {
-      this.cat.holdAnchor.remove(this.held.entity.visual.group);
-      this.scene.remove(this.held.entity.shadow);
-      this.held = null;
-    }
-    this.spawnTrash();
-    this.practiceResult = null;
-    this.practiceStage = 'toPickup';
+    const rightCat = this.practiceResult?.correct ?? this.practiceCurrentItem?.kind.category ?? 'burn';
+    this.practiceTargetDoor = rightCat;
+    this.practiceSelected = rightCat;
     this.practiceFlyP = 0;
     this.practiceFlyFrom.copy(this.catPos);
-    this.practiceFlyTo.set(0, 0, 7.5);
-    this.audio.playPop();
+    this.practiceFlyTo.set(0, 0, -this.corridor.roomDepth + 3.6);
+    this.practiceBrokenMid = false;
+    this.practiceStage = 'breach';
+    this.squashY = 1.24;
+    this.squashVel = 2.8;
+    this.happyTimer = 1.1;
+    this.audio.playJump(true);
     this.emitHud();
   }
 
@@ -1192,32 +1382,38 @@ export class TrashDunkEngine {
     y: number,
     z: number,
     count: number,
-    kind: 'confetti' | 'dust' | 'gold' | 'spark',
+    kind: 'confetti' | 'dust' | 'gold' | 'spark' | 'streamer',
   ) {
     const cap = this.isSoftwareGl ? Math.ceil(count * 0.45) : count;
     for (let i = 0; i < cap; i++) {
       const mat =
-        kind === 'confetti'
+        kind === 'confetti' || kind === 'streamer'
           ? this.confettiMats[i % this.confettiMats.length]
           : kind === 'gold'
-            ? this.goldSparkMat
+            ? i % 3 === 0
+              ? this.sparkMats[0]
+              : this.goldSparkMat
             : kind === 'spark'
               ? this.sparkMats[i % this.sparkMats.length]
               : this.dustMat;
       const geo =
         kind === 'confetti'
           ? this.confettiGeo
-          : kind === 'spark'
-            ? this.sparkGeo
-            : this.dustGeo;
+          : kind === 'streamer'
+            ? this.streamerGeo
+            : kind === 'spark'
+              ? this.sparkGeo
+              : this.dustGeo;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(x, y, z);
       const scale =
         kind === 'dust'
           ? 0.55 + Math.random() * 0.45
           : kind === 'spark'
-            ? 0.9 + Math.random() * 0.9
-            : 0.8 + Math.random() * 0.75;
+            ? 1.05 + Math.random() * 1.15
+            : kind === 'streamer'
+              ? 1.0 + Math.random() * 0.8
+              : 0.9 + Math.random() * 0.85;
       mesh.scale.setScalar(scale);
       this.scene.add(mesh);
 
@@ -1226,8 +1422,10 @@ export class TrashDunkEngine {
         kind === 'dust'
           ? 1.2 + Math.random() * 1.8
           : kind === 'spark'
-            ? 6.5 + Math.random() * 8.5
-            : 3.0 + Math.random() * 7.8;
+            ? 7.8 + Math.random() * 11.5
+            : kind === 'streamer'
+              ? 4.2 + Math.random() * 8.2
+              : 3.4 + Math.random() * 8.8;
       this.particles.push({
         mesh,
         vx: Math.cos(angle) * spd,
@@ -1235,19 +1433,55 @@ export class TrashDunkEngine {
           kind === 'dust'
             ? 0.8 + Math.random() * 1.4
             : kind === 'spark'
-              ? 3.0 + Math.random() * 7.5
-              : 3.2 + Math.random() * 7.6,
-        vz: Math.sin(angle) * spd + (kind === 'confetti' ? 2.8 : 0),
-        vrx: (Math.random() - 0.5) * (kind === 'spark' ? 16 : 12),
-        vry: (Math.random() - 0.5) * (kind === 'spark' ? 16 : 12),
+              ? 3.8 + Math.random() * 9.2
+              : 4.0 + Math.random() * 9.0,
+        vz: Math.sin(angle) * spd + (kind === 'confetti' || kind === 'streamer' ? 3.2 : 0),
+        vrx: (Math.random() - 0.5) * (kind === 'spark' ? 20 : 16),
+        vry: (Math.random() - 0.5) * (kind === 'spark' ? 20 : 16),
         life: 0,
         maxLife:
           kind === 'dust'
             ? 0.36 + Math.random() * 0.2
             : kind === 'spark'
-              ? 0.48 + Math.random() * 0.32
-              : 1.05 + Math.random() * 0.75,
-        gravity: kind === 'dust' ? 1.2 : kind === 'spark' ? 10.5 : 12.2,
+              ? 0.52 + Math.random() * 0.36
+              : kind === 'streamer'
+                ? 1.35 + Math.random() * 0.8
+                : 1.15 + Math.random() * 0.85,
+        gravity: kind === 'dust' ? 1.2 : kind === 'spark' ? 9.5 : kind === 'streamer' ? 7.8 : 11.5,
+        scale,
+      });
+    }
+  }
+
+  private spawnFountain(x: number, y: number, z: number, count: number, rainbow: boolean) {
+    const cap = this.isSoftwareGl ? Math.ceil(count * 0.4) : count;
+    for (let i = 0; i < cap; i++) {
+      const mat = rainbow
+        ? i % 2 === 0
+          ? this.sparkMats[i % this.sparkMats.length]
+          : this.confettiMats[i % this.confettiMats.length]
+        : i % 2 === 0
+          ? this.goldSparkMat
+          : this.confettiMats[i % this.confettiMats.length];
+      const geo = i % 3 === 0 ? this.streamerGeo : i % 3 === 1 ? this.sparkGeo : this.confettiGeo;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 0.6);
+      const scale = 0.95 + Math.random() * 0.85;
+      mesh.scale.setScalar(scale);
+      this.scene.add(mesh);
+
+      const angle = Math.random() * Math.PI * 2;
+      const spread = 1.6 + Math.random() * 4.4;
+      this.particles.push({
+        mesh,
+        vx: Math.cos(angle) * spread,
+        vy: 10.5 + Math.random() * 7.5,
+        vz: Math.sin(angle) * spread + 1.8,
+        vrx: (Math.random() - 0.5) * 18,
+        vry: (Math.random() - 0.5) * 18,
+        life: 0,
+        maxLife: 1.35 + Math.random() * 0.85,
+        gravity: 11.2,
         scale,
       });
     }
@@ -1257,7 +1491,7 @@ export class TrashDunkEngine {
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -1268,38 +1502,67 @@ export class TrashDunkEngine {
     mesh.scale.setScalar(0.35);
     mesh.userData.isDecal = true;
     this.scene.add(mesh);
-    this.shockwaves.push({ mesh, mat, life: 0, maxLife: 0.52, maxScale });
+    this.shockwaves.push({ mesh, mat, life: 0, maxLife: 0.56, maxScale });
   }
 
   private spawnConfettiCannons(gold: boolean) {
     const halfW = this.currentHoopCount === 4 ? 19.5 : 12.8;
-    const count = this.isSoftwareGl ? 10 : gold ? 28 : 20;
+    const count = this.isSoftwareGl ? 12 : gold ? 36 : 26;
     for (const side of [-1, 1]) {
       for (let i = 0; i < count; i++) {
-        const mat = gold
-          ? i % 2 === 0
+        const isSpark = i % 4 === 0;
+        const isStreamer = i % 4 === 1;
+        const mat = isSpark
+          ? gold
             ? this.goldSparkMat
-            : this.confettiMats[i % this.confettiMats.length]
-          : this.confettiMats[i % this.confettiMats.length];
-        const mesh = new THREE.Mesh(this.confettiGeo, mat);
+            : this.sparkMats[i % this.sparkMats.length]
+          : gold && i % 2 === 0
+            ? this.goldSparkMat
+            : this.confettiMats[i % this.confettiMats.length];
+        const geo = isSpark ? this.sparkGeo : isStreamer ? this.streamerGeo : this.confettiGeo;
+        const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(side * halfW, 2.2 + Math.random() * 1.4, -10.5 + (Math.random() - 0.5) * 4);
-        const scale = 0.95 + Math.random() * 0.85;
+        const scale = 1.0 + Math.random() * 0.9;
         mesh.scale.setScalar(scale);
         this.scene.add(mesh);
         this.particles.push({
           mesh,
-          vx: -side * (5.5 + Math.random() * 8.5),
-          vy: 9.0 + Math.random() * 6.5,
-          vz: 1.5 + (Math.random() - 0.4) * 5.0,
-          vrx: (Math.random() - 0.5) * 14,
-          vry: (Math.random() - 0.5) * 14,
+          vx: -side * (6.2 + Math.random() * 10.5),
+          vy: 10.0 + Math.random() * 7.8,
+          vz: 1.5 + (Math.random() - 0.4) * 5.6,
+          vrx: (Math.random() - 0.5) * 18,
+          vry: (Math.random() - 0.5) * 18,
           life: 0,
-          maxLife: 1.65 + Math.random() * 0.85,
-          gravity: 9.5,
+          maxLife: 1.7 + Math.random() * 0.95,
+          gravity: isStreamer ? 7.8 : 9.4,
           scale,
         });
       }
     }
+  }
+
+  private emitComboEvent(
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    isFeverStart: boolean,
+    isMilestone: boolean,
+    isGold: boolean,
+    isPowerSlam: boolean,
+    color: string,
+  ) {
+    const pt = this.project(worldX, worldY, worldZ);
+    this.comboEvent = {
+      id: this.nextComboEventId++,
+      combo: this.combo,
+      isFeverStart,
+      isMilestone,
+      isGold,
+      isPowerSlam,
+      color,
+      x: pt.visible ? pt.x : this.width * 0.5,
+      y: pt.visible ? pt.y : this.height * 0.32,
+    };
   }
 
   private addPopup(text: string, x: number, y: number, z: number, color: string, sub?: string) {
@@ -1321,7 +1584,7 @@ export class TrashDunkEngine {
 
   private showCallout(text: string, color: string) {
     this.lastCallout = { id: this.nextCalloutId++, text, color };
-    this.calloutTimer = 1.25;
+    this.calloutTimer = 1.3;
   }
 
   private hoopXAt(hoop: HoopRig, phase: number): number {
@@ -1357,6 +1620,18 @@ export class TrashDunkEngine {
       const pts = Math.round(100 * this.combo * mult * cfg.scoreMult);
       this.score += pts;
 
+      const isFeverStart = this.combo === 5;
+      const isMilestone = this.combo > 5 && this.combo % 5 === 0;
+      const isFever = this.combo >= 5;
+      const hoopHex = entity.gold ? 0xfde047 : isFeverStart ? 0xff2e97 : CATEGORY_META[hoop.category].hex;
+      const hoopCss = entity.gold
+        ? '#fde047'
+        : isFeverStart
+          ? '#ff4fa3'
+          : isFever
+            ? '#ffe033'
+            : CATEGORY_META[hoop.category].cssColor;
+
       if (this.timeLeft <= 0) {
         this.showCallout('BUZZER BEATER!!', '#fde047');
         this.showBanner('BUZZER BEATER!!', 2.4);
@@ -1364,13 +1639,21 @@ export class TrashDunkEngine {
         this.timeLeft = Math.min(99, this.timeLeft + 5);
         this.showCallout('GOLDEN DUNK! +5s', '#fbbf24');
         this.showBanner('GOLDEN DUNK! +5秒 & 2倍', 1.9);
-      } else if (this.combo === 5) {
+      } else if (isFeverStart) {
         this.showCallout('FEVER! NYAN!!', '#ff85c8');
         this.showBanner(`NYAN FEVER ×${this.combo}!`, 2.2);
         this.audio.playFeverStart();
         this.resetNyanTrail();
-        this.spawnShockwave(hoop.x, 3.85, -13.7, 0xff4fa3, 6.2, true);
-        this.spawnShockwave(hoop.x, 3.85, -13.7, 0x38bdf8, 4.8, true);
+        this.spawnShockwave(hoop.x, 3.85, -13.7, 0xff2e97, 8.8, true);
+        this.spawnShockwave(hoop.x, 3.85, -13.7, 0x00e5ff, 6.8, true);
+        this.spawnShockwave(hoop.x, 3.85, -13.4, 0xfde047, 7.8, false);
+        this.spawnFountain(hoop.x, 3.7, -13.6, 38, true);
+      } else if (isMilestone) {
+        this.showCallout(`SUPER ×${this.combo}!!`, '#00e5ff');
+        this.showBanner(`SUPER FEVER ×${this.combo}!`, 2.0);
+        this.spawnShockwave(hoop.x, 3.85, -13.7, 0x00e5ff, 8.4, true);
+        this.spawnShockwave(hoop.x, 3.85, -13.7, 0xff2e97, 6.6, true);
+        this.spawnFountain(hoop.x, 3.7, -13.6, 30, true);
       } else {
         this.showCallout(this.combo > 1 ? `ドゴォン ×${this.combo}` : 'ドゴォン！', '#fbbf24');
       }
@@ -1388,39 +1671,71 @@ export class TrashDunkEngine {
         subParts.length > 0 ? subParts.join(' ') : undefined,
       );
 
-      hoop.bend = powerSlam ? 1.25 : 0.85;
-      hoop.netWave = 1.3;
-      this.hitstop = powerSlam ? 0.055 : 0.032;
-      this.shake = powerSlam ? 0.65 : 0.42;
+      hoop.bend = powerSlam || isFeverStart ? 1.38 : 0.92;
+      hoop.netWave = 1.45;
+      this.hitstop = isFeverStart ? 0.085 : powerSlam ? 0.06 : 0.036;
+      const comboShakeBonus = Math.min(0.32, this.combo * 0.032);
+      this.shake = Math.min(
+        1.25,
+        (powerSlam ? 0.72 : 0.44) + comboShakeBonus + (isFeverStart ? 0.46 : 0) + (entity.gold ? 0.2 : 0),
+      );
+      this.shakeRoll = (Math.random() < 0.5 ? -1 : 1) * (isFeverStart ? 0.095 : powerSlam ? 0.055 : 0.032);
+      this.fovKick = isFeverStart ? 9.5 : powerSlam ? 6.8 : 4.0 + Math.min(3.0, this.combo * 0.3);
+      this.screenFlashAlpha = isFeverStart ? 0.65 : entity.gold ? 0.46 : powerSlam ? 0.34 : 0.22;
+      this.screenFlashColor = hoopCss;
       this.crowdWaveTime = this.elapsed;
       this.dunkFlash = 1.0;
-      this.dunkGoldFlash = entity.gold || this.combo >= 5;
-      this.houseDim = entity.gold || powerSlam || this.combo >= 5 ? 1.0 : 0.86;
+      this.dunkGoldFlash = entity.gold || isFever;
+      this.houseDim = entity.gold || powerSlam || isFever ? 1.0 : 0.88;
       this.rimFlashLight.position.set(hoop.x, 4.1, -13.1);
-      this.rimFlashLight.color.setHex(entity.gold ? 0xfde047 : CATEGORY_META[hoop.category].hex);
-      this.rimFlashLight.intensity = entity.gold || powerSlam ? 52 : 36;
-      this.squashY = 0.7;
-      this.squashVel = -2.2;
-      this.rollVel = (Math.random() < 0.5 ? -1 : 1) * 4.2;
+      this.rimFlashLight.color.setHex(hoopHex);
+      this.rimFlashLight.intensity = isFeverStart || entity.gold || powerSlam ? 68 : 44;
+      this.squashY = 0.66;
+      this.squashVel = -2.4;
+      this.rollVel = (Math.random() < 0.5 ? -1 : 1) * 4.5;
       this.earTwitchTimer = 0.38;
-      this.happyTimer = 0.85;
+      this.happyTimer = 0.9;
 
       this.audio.playDunk(this.combo, entity.gold, powerSlam);
-      if (navigator.vibrate) navigator.vibrate(powerSlam ? [40, 25, 65] : [30, 20, 40]);
-
-      // Flashy multi-layer dunk celebration particles!
-      const hoopHex = entity.gold ? 0xfde047 : CATEGORY_META[hoop.category].hex;
-      this.spawnBurst(hoop.x, 3.85, -13.8, powerSlam ? 42 : 30, entity.gold ? 'gold' : 'confetti');
-      this.spawnBurst(hoop.x, 3.9, -13.6, powerSlam ? 22 : 14, 'spark');
-      this.spawnShockwave(hoop.x, 3.9, -13.78, hoopHex, powerSlam ? 5.8 : 4.4, true);
-      this.spawnShockwave(hoop.x, 0.08, -13.5, hoopHex, powerSlam ? 7.2 : 5.2, true);
-      if (entity.gold) {
-        this.spawnBurst(hoop.x, 4.2, -13.8, 22, 'confetti');
-        this.spawnShockwave(hoop.x, 4.1, -13.4, 0xffffff, 6.8, false);
-        this.spawnConfettiCannons(true);
-      } else if (powerSlam || this.combo >= 5 || this.timeLeft <= 0) {
-        this.spawnConfettiCannons(this.combo >= 5);
+      if (navigator.vibrate) {
+        navigator.vibrate(isFeverStart ? [55, 25, 85, 25, 65] : powerSlam ? [45, 25, 70] : [30, 20, 45]);
       }
+
+      // Flashy multi-layer dunk celebration particles scaled by combo!
+      const comboMult = Math.min(1.9, 1 + Math.max(0, this.combo - 1) * 0.12);
+      this.spawnBurst(
+        hoop.x,
+        3.85,
+        -13.8,
+        Math.round((powerSlam ? 46 : 32) * comboMult),
+        entity.gold ? 'gold' : 'confetti',
+      );
+      this.spawnBurst(hoop.x, 3.9, -13.6, Math.round((powerSlam ? 26 : 16) * comboMult), 'spark');
+      this.spawnBurst(hoop.x, 3.85, -13.7, isFeverStart ? 28 : isFever || powerSlam ? 16 : 8, 'streamer');
+      this.spawnShockwave(hoop.x, 3.9, -13.78, hoopHex, powerSlam || isFever ? 6.6 : 4.8, true);
+      this.spawnShockwave(hoop.x, 0.08, -13.5, hoopHex, powerSlam || isFever ? 8.2 : 5.8, true);
+      if (this.combo >= 3) {
+        this.spawnShockwave(hoop.x, 3.95, -13.4, 0xffffff, 5.8 + this.combo * 0.2, false);
+      }
+      if (entity.gold) {
+        this.spawnBurst(hoop.x, 4.2, -13.8, 28, 'confetti');
+        this.spawnFountain(hoop.x, 3.6, -13.5, 24, false);
+        this.spawnShockwave(hoop.x, 4.1, -13.4, 0xffffff, 7.6, false);
+        this.spawnConfettiCannons(true);
+      } else if (powerSlam || this.combo >= 3 || this.timeLeft <= 0) {
+        this.spawnConfettiCannons(isFever);
+      }
+
+      this.emitComboEvent(
+        hoop.x,
+        3.9,
+        -13.78,
+        isFeverStart,
+        isMilestone,
+        entity.gold,
+        powerSlam,
+        hoopCss,
+      );
 
       this.scene.remove(entity.shadow);
       this.held = null;
@@ -1586,10 +1901,19 @@ export class TrashDunkEngine {
   };
 
   private update(dt: number, now: number) {
-    // Hitstop impact freeze
+    // Hitstop impact freeze (camera still vibrates hard during freeze-frame for meaty slam feel!)
     if (this.hitstop > 0) {
       this.hitstop = Math.max(0, this.hitstop - dt);
-      this.shake = Math.max(0, this.shake - dt * 0.5);
+      const buzz = Math.min(0.85, this.shake * 0.95);
+      const t = now * 0.08;
+      this.camera.position.set(
+        this.camPos.x + Math.sin(t * 2.3) * buzz * 0.72,
+        this.camPos.y + Math.cos(t * 3.1) * buzz * 0.56,
+        this.camPos.z + (Math.random() - 0.5) * buzz * 0.4,
+      );
+      this.camera.lookAt(this.camLook);
+      this.camera.rotation.z += Math.sin(t * 4.2) * this.shakeRoll * 1.15;
+      this.camera.updateMatrixWorld();
       return;
     }
 
@@ -1661,7 +1985,8 @@ export class TrashDunkEngine {
 
     // Scroll LED ribbon banner (blazing fast during dunk flash / Fever!)
     this.dunkFlash = Math.max(0, this.dunkFlash - dt * 0.95);
-    this.arena.ribbonTex.offset.x += simDt * (fever ? 0.95 : this.dunkFlash > 0.1 ? 0.75 : 0.16);
+    this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - dt * 2.6);
+    this.arena.ribbonTex.offset.x += simDt * (fever ? 1.1 : this.dunkFlash > 0.1 ? 0.75 : 0.16);
 
     // Arena house-light blackout on successful dunk so spotlights & particles pop!
     const targetDim =
@@ -1673,13 +1998,44 @@ export class TrashDunkEngine {
     const dimSpeed = targetDim > this.houseDim ? 14 : 2.6;
     this.houseDim = THREE.MathUtils.damp(this.houseDim, targetDim, dimSpeed, dt);
 
-    const dm = this.houseDim;
-    this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.2, dm);
-    this.keyLight.intensity = THREE.MathUtils.lerp(2.15, 0.42, dm);
-    this.rimLight.intensity = THREE.MathUtils.lerp(0.72, 0.26, dm);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(1.0, 0.22, dm);
+    const isDojo = this.mode === 'practice' && !this.previewMode;
+    this.syncEnvironmentVisibility();
 
-    _bgCur.copy(_bgBright).lerp(_bgDim, dm);
+    const dm = this.houseDim;
+    if (isDojo) {
+      this.hemiLight.intensity = THREE.MathUtils.lerp(1.18, 0.55, dm * 0.5);
+      this.keyLight.intensity = THREE.MathUtils.lerp(1.85, 1.0, dm * 0.5);
+      this.rimLight.intensity = 0.85;
+      this.scene.environmentIntensity = 0.82;
+      _bgCur.copy(_bgDojo).lerp(_bgDojoDim, dm * 0.45);
+      this.corridor.update(dt, this.elapsed, fever);
+      // Spin current & next practice trash on their tatami pedestals
+      if (this.practiceCurrentItem) {
+        this.practiceCurrentItem.visual.spinTarget.rotation.y += dt * 1.15;
+        this.practiceCurrentItem.visual.group.position.y =
+          this.corridor.frontPedestalPos.y + Math.sin(this.elapsed * 2.8) * 0.12;
+        if (this.practiceCurrentItem.visual.halo) {
+          this.practiceCurrentItem.visual.halo.rotation.z += dt * 2.6;
+        }
+      }
+      if (this.practiceNextItem) {
+        this.practiceNextItem.visual.spinTarget.rotation.y += dt * 0.9;
+        this.practiceNextItem.visual.group.position.y =
+          this.corridor.backPedestalPos.y + Math.sin(this.elapsed * 2.4 + 1.1) * 0.12;
+      }
+      const resCorrect = this.practiceStage === 'result' ? this.practiceResult?.correct ?? null : null;
+      const resWrong =
+        this.practiceStage === 'result' && this.practiceResult && !this.practiceResult.isCorrect
+          ? this.practiceResult.picked
+          : null;
+      this.corridor.setHighlight(this.practiceSelected, resCorrect, resWrong, this.elapsed);
+    } else {
+      this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.2, dm);
+      this.keyLight.intensity = THREE.MathUtils.lerp(2.15, 0.42, dm);
+      this.rimLight.intensity = THREE.MathUtils.lerp(0.72, 0.26, dm);
+      this.scene.environmentIntensity = THREE.MathUtils.lerp(1.0, 0.22, dm);
+      _bgCur.copy(_bgBright).lerp(_bgDim, dm);
+    }
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(_bgCur);
     }
@@ -1744,31 +2100,51 @@ export class TrashDunkEngine {
       pl.intensity = base + boost;
     });
 
-    // Ambient golden ceiling sparkles during Fever!
+    // Ambient vivid rainbow ceiling sparkles & corner fountain jets during Fever!
     if (fever && this.phase === 'playing') {
+      const fBoost = Math.min(1.6, 1 + (this.combo - 5) * 0.1);
       this.feverSparkTimer -= dt;
       if (this.feverSparkTimer <= 0) {
-        this.feverSparkTimer = this.isSoftwareGl ? 0.28 : 0.12;
-        const spreadX = this.currentHoopCount === 4 ? 32 : 20;
-        const sx = (Math.random() - 0.5) * spreadX;
-        const sz = (Math.random() - 0.5) * 20 - 2;
-        const mat = Math.random() < 0.55 ? this.goldSparkMat : this.sparkMats[Math.floor(Math.random() * this.sparkMats.length)];
-        const mesh = new THREE.Mesh(this.sparkGeo, mat);
-        mesh.position.set(sx, 9.5 + Math.random() * 2.0, sz);
-        mesh.scale.setScalar(0.85 + Math.random() * 0.65);
-        this.scene.add(mesh);
-        this.particles.push({
-          mesh,
-          vx: (Math.random() - 0.5) * 2.2,
-          vy: -1.8 - Math.random() * 1.8,
-          vz: (Math.random() - 0.5) * 2.2,
-          vrx: (Math.random() - 0.5) * 8,
-          vry: (Math.random() - 0.5) * 8,
-          life: 0,
-          maxLife: 1.55 + Math.random() * 0.6,
-          gravity: 1.4,
-          scale: mesh.scale.x,
-        });
+        this.feverSparkTimer = (this.isSoftwareGl ? 0.24 : 0.068) / fBoost;
+        const spreadX = this.currentHoopCount === 4 ? 34 : 22;
+        const burstN = this.isSoftwareGl ? 1 : 2;
+        for (let k = 0; k < burstN; k++) {
+          const sx = (Math.random() - 0.5) * spreadX;
+          const sz = (Math.random() - 0.5) * 22 - 2;
+          const isRibbon = Math.random() < 0.35;
+          const mat =
+            isRibbon
+              ? this.confettiMats[Math.floor(Math.random() * this.confettiMats.length)]
+              : Math.random() < 0.4
+                ? this.goldSparkMat
+                : this.sparkMats[Math.floor(Math.random() * this.sparkMats.length)];
+          const geo = isRibbon ? this.streamerGeo : this.sparkGeo;
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(sx, 9.8 + Math.random() * 2.2, sz);
+          mesh.scale.setScalar(0.95 + Math.random() * 0.75);
+          this.scene.add(mesh);
+          this.particles.push({
+            mesh,
+            vx: (Math.random() - 0.5) * 2.8,
+            vy: -2.0 - Math.random() * 2.2,
+            vz: (Math.random() - 0.5) * 2.8,
+            vrx: (Math.random() - 0.5) * 11,
+            vry: (Math.random() - 0.5) * 11,
+            life: 0,
+            maxLife: 1.65 + Math.random() * 0.7,
+            gravity: isRibbon ? 1.1 : 1.7,
+            scale: mesh.scale.x,
+          });
+        }
+      }
+
+      // Periodic celebratory stage fountain jets from left/right arena edges during FEVER
+      this.feverCannonTimer -= dt;
+      if (this.feverCannonTimer <= 0) {
+        this.feverCannonTimer = this.isSoftwareGl ? 2.2 : 1.15;
+        const halfW = this.currentHoopCount === 4 ? 17.8 : 11.4;
+        this.spawnFountain(-halfW, 0.9, -11.5, 10, true);
+        this.spawnFountain(halfW, 0.9, -11.5, 10, true);
       }
     }
 
@@ -1814,6 +2190,17 @@ export class TrashDunkEngine {
         this.catYaw = this.previewYaw;
         this.cat.body.rotation.set(Math.cos(this.elapsed * 2.6) * 0.025, 0, Math.sin(this.elapsed * 1.9) * 0.03);
         this.cat.tail.rotation.y = Math.sin(this.elapsed * 4.8) * 0.52;
+      } else if (this.mode === 'practice') {
+        // Warm Shoji Dojo preview right on the title screen!
+        wantCam.set(Math.sin(this.elapsed * 0.35) * 2.2, 3.8 + Math.sin(this.elapsed * 0.5) * 0.22, 8.8);
+        wantLook.set(0, 2.55, -7.0);
+        targetFov = 58;
+        const breath = Math.sin(this.elapsed * 2.5);
+        poseSquash = 1.0 + breath * 0.045;
+        this.catPos.set(0, Math.max(0, Math.sin(this.elapsed * 3.2)) * 0.14, 3.6);
+        this.catYaw = Math.PI + Math.sin(this.elapsed * 0.7) * 0.25;
+        this.cat.body.rotation.set(0, 0, Math.sin(this.elapsed * 2.1) * 0.04);
+        this.cat.tail.rotation.y = Math.sin(this.elapsed * 4.4) * 0.48;
       } else {
         // Lively attract camera orbiting the warm-up arena (pulled back wider for 4-hoop gym)
         const wide = this.currentHoopCount === 4;
@@ -1885,81 +2272,166 @@ export class TrashDunkEngine {
           this.finishGame();
         }
       }
-    } else if (
-      this.phase === 'playing' &&
-      this.mode === 'practice' &&
-      this.practiceStage &&
-      this.practiceStage !== 'pickup'
-    ) {
-      // 2-room Practice Mode flight & 4-panel quiz room choreography
-      if (this.practiceStage === 'toQuiz') {
-        this.practiceFlyP = Math.min(1, this.practiceFlyP + dt / 0.62);
+    } else if (this.phase === 'playing' && this.mode === 'practice' && this.practiceStage) {
+      // Shoji-breaking infinite corridor practice choreography!
+      const door =
+        this.corridor.doors.find((d) => d.category === this.practiceTargetDoor) ??
+        this.corridor.doors[0];
+
+      if (this.practiceStage === 'breach') {
+        // Charge through the chosen shoji door -> SMASH washi paper -> glide into the next room!
+        this.practiceFlyP = Math.min(1, this.practiceFlyP + dt / 0.86);
         const p = this.practiceFlyP;
-        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        this.catPos.lerpVectors(this.practiceFlyFrom, this.practiceFlyTo, ease);
-        this.catPos.y = Math.sin(p * Math.PI) * 4.2;
-        this.catYaw = Math.PI;
-        this.cat.body.rotation.set(0.24 * Math.sin(p * Math.PI), p * Math.PI * 2, 0);
-        this.cat.tail.rotation.y = Math.sin(this.elapsed * 20) * 0.6;
-        poseSquash = 1.12 + Math.sin(p * Math.PI) * 0.16;
-        wantCam.set(this.catPos.x * 0.35, 6.4 + Math.sin(p * Math.PI) * 1.6, this.catPos.z + 10.6);
-        wantLook.set(0, 2.2, -14.0);
-        targetFov = 68;
-        if (p >= 1) {
-          this.cat.body.rotation.set(0, 0, 0);
-          this.catPos.copy(this.practiceFlyTo);
-          this.squashY = 0.72;
-          this.squashVel = 4.6;
-          this.spawnBurst(this.catPos.x, 0.22, this.catPos.z, 10, 'dust');
-          this.practiceStage = 'quiz';
-          this.audio.playHoopLock();
-          this.emitHud();
+        const doorX = door.x;
+
+        if (p < 0.42) {
+          const t = p / 0.42;
+          const ease = t * t;
+          this.catPos.x = THREE.MathUtils.lerp(this.practiceFlyFrom.x, doorX, ease);
+          this.catPos.z = THREE.MathUtils.lerp(this.practiceFlyFrom.z, this.corridor.shojiZ + 0.2, ease);
+          this.catPos.y = Math.sin(t * Math.PI) * 1.9;
+          this.catYaw = Math.atan2(doorX - this.practiceFlyFrom.x, this.corridor.shojiZ - this.practiceFlyFrom.z);
+          this.cat.body.rotation.set(0.32 * t, 0, 0);
+          poseSquash = 1.18 + t * 0.16;
+          wantCam.set(this.catPos.x * 0.42, 3.25 + t * 0.35, this.catPos.z + 5.8);
+          wantLook.set(doorX * 0.72, 2.55, this.corridor.shojiZ - 4.0);
+          targetFov = 64 + t * 10;
+        } else {
+          // Trigger explosive shoji paper smash right at impact!
+          if (!this.practiceBrokenMid) {
+            this.practiceBrokenMid = true;
+            const impact = this.corridor.breakDoor(this.practiceTargetDoor);
+            const cur = this.practiceCurrentItem;
+            const isCorrect = this.practiceResult?.isCorrect ?? true;
+            const isFeverStart = isCorrect && this.combo === 5;
+            const isMilestone = isCorrect && this.combo > 5 && this.combo % 5 === 0;
+            const hoopHex = cur?.gold ? 0xfde047 : isFeverStart ? 0xff2e97 : CATEGORY_META[door.category].hex;
+            const hoopCss = cur?.gold ? '#fde047' : isFeverStart ? '#ff4fa3' : CATEGORY_META[door.category].cssColor;
+
+            this.hitstop = isFeverStart ? 0.085 : 0.055;
+            this.shake = Math.min(1.2, (isFeverStart ? 0.98 : 0.62) + this.combo * 0.04);
+            this.shakeRoll = (Math.random() < 0.5 ? -1 : 1) * (isFeverStart ? 0.09 : 0.048);
+            this.fovKick = isFeverStart ? 10 : 7.2;
+            this.screenFlashAlpha = isFeverStart ? 0.62 : cur?.gold ? 0.48 : 0.34;
+            this.screenFlashColor = hoopCss;
+            this.dunkFlash = 0.95;
+            this.dunkGoldFlash = Boolean(cur?.gold || this.combo >= 5);
+            this.squashY = 0.72;
+            this.squashVel = 5.4;
+
+            this.spawnWashiBurst(impact.x, impact.y, impact.z, hoopHex, isFeverStart ? 56 : 38);
+            this.spawnBurst(impact.x, impact.y, impact.z - 0.3, isFeverStart ? 30 : 18, 'spark');
+            this.spawnBurst(impact.x, impact.y, impact.z - 0.2, 16, 'streamer');
+            if (isCorrect) {
+              this.audio.playShojiBreak(this.combo, Boolean(cur?.gold));
+              if (navigator.vibrate) navigator.vibrate(isFeverStart ? [45, 20, 75] : [35, 20, 50]);
+              if (isFeverStart) {
+                this.showCallout('FEVER! NYAN!!', '#ff85c8');
+                this.audio.playFeverStart();
+                this.resetNyanTrail();
+                this.spawnFountain(impact.x, 1.2, impact.z - 2.2, 30, true);
+              } else {
+                this.showCallout(this.combo > 1 ? `破ッ！×${this.combo}` : '見事、突破！', '#fde047');
+              }
+              this.emitComboEvent(
+                impact.x,
+                impact.y,
+                impact.z,
+                isFeverStart,
+                isMilestone,
+                Boolean(cur?.gold),
+                true,
+                hoopCss,
+              );
+            } else {
+              this.audio.playShojiBreak(1, false);
+              this.showCallout('正解の扉へ！', '#fde047');
+            }
+          }
+
+          const t = (p - 0.42) / 0.58;
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          this.catPos.x = THREE.MathUtils.lerp(doorX, 0, easeOut);
+          this.catPos.z = THREE.MathUtils.lerp(this.corridor.shojiZ + 0.2, this.practiceFlyTo.z, easeOut);
+          this.catPos.y = Math.sin((1 - t) * Math.PI * 0.5) * 1.4;
+          this.catYaw = Math.PI + Math.atan2(-doorX * (1 - easeOut), -6.0) * 0.45;
+          this.cat.body.rotation.set(0.18 * (1 - t), t * Math.PI * 2, 0);
+          poseSquash = 1.0 + Math.sin(t * Math.PI) * 0.14;
+          wantCam.set(this.catPos.x * 0.32, 3.6 + t * 0.85, this.catPos.z + 6.4);
+          wantLook.set(0, 2.25, -this.corridor.roomDepth + this.corridor.shojiZ);
+          targetFov = 72 - easeOut * 12;
         }
-      } else if (this.practiceStage === 'toPickup') {
-        this.practiceFlyP = Math.min(1, this.practiceFlyP + dt / 0.48);
+
+        this.cat.tail.rotation.y = Math.sin(this.elapsed * 22) * 0.65;
+        if (p >= 1) {
+          this.advancePracticeRoom();
+        }
+      } else if (this.practiceStage === 'bounce') {
+        // Bump into the wrong shoji frame and bounce back comically!
+        this.practiceFlyP = Math.min(1, this.practiceFlyP + dt / 0.58);
         const p = this.practiceFlyP;
-        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        this.catPos.lerpVectors(this.practiceFlyFrom, this.practiceFlyTo, ease);
-        this.catPos.y = Math.sin(p * Math.PI) * 3.0;
-        this.catYaw = 0;
-        this.cat.body.rotation.set(0.18 * Math.sin(p * Math.PI), 0, 0);
-        this.cat.tail.rotation.y = Math.sin(this.elapsed * 16) * 0.55;
-        poseSquash = 1.06 + Math.sin(p * Math.PI) * 0.14;
-        wantCam.set(0, 8.6, this.catPos.z + 11.2);
-        wantLook.set(0, 1.5, this.catPos.z - 3.0);
+        const doorX = door.x;
+
+        if (p < 0.48) {
+          const t = p / 0.48;
+          this.catPos.x = THREE.MathUtils.lerp(this.practiceFlyFrom.x, doorX, t);
+          this.catPos.z = THREE.MathUtils.lerp(this.practiceFlyFrom.z, this.corridor.shojiZ + 1.0, t);
+          this.catPos.y = Math.sin(t * Math.PI) * 1.15;
+          this.catYaw = Math.atan2(doorX - this.practiceFlyFrom.x, this.corridor.shojiZ - this.practiceFlyFrom.z);
+          this.cat.body.rotation.set(0.22 * t, 0, 0);
+          poseSquash = 1.12;
+        } else {
+          if (!this.practiceBouncedMid) {
+            this.practiceBouncedMid = true;
+            this.corridor.shakeDoor(this.practiceTargetDoor);
+            this.shake = 0.38;
+            this.shakeRoll = (Math.random() < 0.5 ? -1 : 1) * 0.04;
+            this.squashY = 0.68;
+            this.squashVel = -2.0;
+            this.audio.playShojiThud();
+            this.showCallout('おしい！', '#fb7185');
+            if (navigator.vibrate) navigator.vibrate(110);
+          }
+          const t = (p - 0.48) / 0.52;
+          const easeOut = 1 - Math.pow(1 - t, 2);
+          this.catPos.x = THREE.MathUtils.lerp(doorX, 0, easeOut);
+          this.catPos.z = THREE.MathUtils.lerp(this.corridor.shojiZ + 1.0, 3.6, easeOut);
+          this.catPos.y = Math.sin(t * Math.PI) * 1.2;
+          this.catYaw = Math.PI;
+          this.cat.body.rotation.set(-0.22 * (1 - t), 0, Math.sin(t * Math.PI * 3) * 0.12);
+          poseSquash = 0.92 + Math.sin(t * Math.PI) * 0.14;
+        }
+        wantCam.set(this.catPos.x * 0.25, 4.35, 9.2);
+        wantLook.set(0, 2.55, this.corridor.shojiZ);
         targetFov = 62;
         if (p >= 1) {
           this.cat.body.rotation.set(0, 0, 0);
-          this.catPos.copy(this.practiceFlyTo);
-          this.catYaw = Math.PI;
-          this.squashY = 0.78;
-          this.squashVel = 3.2;
-          this.practiceStage = 'pickup';
+          this.catPos.set(0, 0, 3.6);
+          this.practiceStage = 'result';
           this.emitHud();
         }
       } else {
-        // quiz or result stage: frame cat proudly in center facing the 4 giant hoops!
-        const targetHoop = this.hoops.find((h) => h.category === this.practiceSelected);
-        const lookYaw = targetHoop
-          ? Math.atan2(targetHoop.x - this.catPos.x, -15.6 - this.catPos.z)
-          : Math.PI;
+        // quiz or result stage: frame all 4 huge shoji displays filling the wall behind the floating trash!
+        const targetDoor =
+          this.corridor.doors.find(
+            (d) =>
+              d.category ===
+              (this.practiceStage === 'result' && this.practiceResult
+                ? this.practiceResult.correct
+                : this.practiceSelected),
+          ) ?? this.corridor.doors[0];
+        const lookYaw = Math.atan2(targetDoor.x - this.catPos.x, this.corridor.shojiZ - this.catPos.z);
         let diff = lookYaw - this.catYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.catYaw += diff * Math.min(1, dt * 8);
 
-        const isCorrectRes = this.practiceStage === 'result' && this.practiceResult?.isCorrect;
-        if (isCorrectRes) {
-          this.catPos.y = Math.abs(Math.sin(this.elapsed * 7.5)) * 0.55;
-          poseSquash = 1.0 + Math.sin(this.elapsed * 15) * 0.08;
-        } else {
-          this.catPos.y = THREE.MathUtils.damp(this.catPos.y, 0, 10, dt);
-          poseSquash = 1.0 + Math.sin(this.elapsed * 2.8) * 0.04;
-        }
+        this.catPos.set(0, THREE.MathUtils.damp(this.catPos.y, 0, 10, dt), 3.6);
+        poseSquash = 1.0 + Math.sin(this.elapsed * 2.8) * 0.04;
         this.cat.body.rotation.set(0, 0, Math.sin(this.elapsed * 2.4) * 0.035);
-        this.cat.tail.rotation.y = Math.sin(this.elapsed * (isCorrectRes ? 12 : 4.6)) * 0.55;
-        wantCam.set(0, 6.2, 1.8);
-        wantLook.set(0, 1.9, -14.8);
+        this.cat.tail.rotation.y = Math.sin(this.elapsed * 4.8) * 0.55;
+        wantCam.set(0, 4.35, 9.4);
+        wantLook.set(0, 2.55, this.corridor.shojiZ);
         targetFov = 62;
       }
     } else {
@@ -2271,8 +2743,9 @@ export class TrashDunkEngine {
     const shMat = this.catShadow.material as THREE.MeshBasicMaterial;
     shMat.opacity = Math.max(0.18, 0.92 - this.catPos.y * 0.22);
 
-    // Smooth camera tracking
-    this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+    // Smooth camera tracking + punchy FOV kick + multi-axis damped shake & roll!
+    this.fovKick = THREE.MathUtils.damp(this.fovKick, 0, 9.5, dt);
+    this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt) + this.fovKick;
     this.camera.updateProjectionMatrix();
     this.camPos.x = THREE.MathUtils.damp(this.camPos.x, wantCam.x, 6.5, dt);
     this.camPos.y = THREE.MathUtils.damp(this.camPos.y, wantCam.y, 6.5, dt);
@@ -2281,13 +2754,23 @@ export class TrashDunkEngine {
     this.camLook.y = THREE.MathUtils.damp(this.camLook.y, wantLook.y, 8.5, dt);
     this.camLook.z = THREE.MathUtils.damp(this.camLook.z, wantLook.z, 8.5, dt);
 
-    this.shake = Math.max(0, this.shake - dt * 1.4);
+    this.shake = Math.max(0, this.shake - dt * 1.85);
+    this.shakeRoll = THREE.MathUtils.damp(this.shakeRoll, 0, 10, dt);
+    const shakePow = this.shake * this.shake * 1.35 + this.shake * 0.35;
+    const tShake = this.elapsed * 58;
+    const offX = (Math.sin(tShake * 1.13) * 0.65 + (Math.random() - 0.5) * 0.7) * shakePow;
+    const offY = (Math.cos(tShake * 1.41) * 0.65 + (Math.random() - 0.5) * 0.7) * shakePow;
+    const offZ = Math.sin(tShake * 0.92) * shakePow * 0.55;
     this.camera.position.set(
-      this.camPos.x + (Math.random() - 0.5) * this.shake,
-      this.camPos.y + (Math.random() - 0.5) * this.shake,
-      this.camPos.z,
+      this.camPos.x + offX,
+      this.camPos.y + offY,
+      this.camPos.z + offZ,
     );
     this.camera.lookAt(this.camLook);
+    if (Math.abs(this.shakeRoll) > 0.0005 || this.shake > 0.02) {
+      this.camera.rotation.z +=
+        this.shakeRoll + Math.sin(tShake * 1.7) * Math.min(0.04, this.shake * 0.032);
+    }
     this.camera.updateMatrixWorld();
 
     // Update trash idle animation
@@ -2551,7 +3034,7 @@ export class TrashDunkEngine {
     }
 
     let aimGoal: HudSnapshot['aimGoal'] = null;
-    if (this.aim) {
+    if (this.aim && this.mode !== 'practice') {
       aimGoal = {
         category: this.aim.category,
         isPowerSlam: this.isPowerSlam,
@@ -2562,12 +3045,57 @@ export class TrashDunkEngine {
       };
     }
 
-    const goals = this.hoops.map((h) => ({
-      category: h.category as TrashCategory,
-      label: CATEGORY_META[h.category].label,
-      locked: this.aim === h,
-      screen: this.project(h.x, 6.65, -14.8),
-    }));
+    let practiceDoorRect: HudSnapshot['practiceDoorRect'] = null;
+    if (
+      this.phase === 'playing' &&
+      this.mode === 'practice' &&
+      this.corridor &&
+      (this.practiceStage === 'quiz' || this.practiceStage === 'result')
+    ) {
+      const isResultCorrect = this.practiceStage === 'result' && Boolean(this.practiceResult);
+      const targetCat = isResultCorrect
+        ? this.practiceResult!.correct
+        : (this.practiceSelected ?? 'burn');
+      const door = this.corridor.doors.find((d) => d.category === targetCat);
+      if (door) {
+        const z = this.corridor.shojiZ + 0.08;
+        const halfW = door.width * 0.5;
+        const corners = [
+          this.project(door.x - halfW, 0.06, z),
+          this.project(door.x + halfW, 0.06, z),
+          this.project(door.x - halfW, door.height, z),
+          this.project(door.x + halfW, door.height, z),
+        ];
+        if (corners.every((c) => c.visible)) {
+          const xs = corners.map((c) => c.x);
+          const ys = corners.map((c) => c.y);
+          const left = Math.min(...xs);
+          const right = Math.max(...xs);
+          const top = Math.min(...ys);
+          const bottom = Math.max(...ys);
+          if (right - left > 12 && bottom - top > 12) {
+            practiceDoorRect = {
+              left,
+              top,
+              width: right - left,
+              height: bottom - top,
+              category: targetCat,
+              isResultCorrect,
+            };
+          }
+        }
+      }
+    }
+
+    const goals =
+      this.mode === 'practice'
+        ? []
+        : this.hoops.map((h) => ({
+            category: h.category as TrashCategory,
+            label: CATEGORY_META[h.category].label,
+            locked: this.aim === h,
+            screen: this.project(h.x, 6.65, -14.8),
+          }));
 
     const popups: FloatingText[] = this.popups
       .map((p) => {
@@ -2612,17 +3140,28 @@ export class TrashDunkEngine {
       muted: this.audio.muted,
       hasMoved: this.hasMoved,
       lastCallout: this.lastCallout,
-      held: this.held
-        ? {
-            name: this.held.entity.kind.name,
-            category: this.held.entity.kind.category,
-            officialCategory: this.held.entity.kind.officialCategory,
-            shortDesc: this.held.entity.kind.shortDesc,
-            tip: this.held.entity.kind.tip,
-            gold: this.held.entity.gold,
-            scanned: this.held.scanned,
-          }
-        : null,
+      held:
+        this.mode === 'practice' && this.practiceCurrentItem
+          ? {
+              name: this.practiceCurrentItem.kind.name,
+              category: this.practiceCurrentItem.kind.category,
+              officialCategory: this.practiceCurrentItem.kind.officialCategory,
+              shortDesc: this.practiceCurrentItem.kind.shortDesc,
+              tip: this.practiceCurrentItem.kind.tip,
+              gold: this.practiceCurrentItem.gold,
+              scanned: false,
+            }
+          : this.held
+            ? {
+                name: this.held.entity.kind.name,
+                category: this.held.entity.kind.category,
+                officialCategory: this.held.entity.kind.officialCategory,
+                shortDesc: this.held.entity.kind.shortDesc,
+                tip: this.held.entity.kind.tip,
+                gold: this.held.entity.gold,
+                scanned: this.held.scanned,
+              }
+            : null,
       nearTrash,
       aimGoal,
       goals,
@@ -2636,6 +3175,16 @@ export class TrashDunkEngine {
       practiceResult: this.practiceResult,
       practiceAnswered: this.practiceAnswered,
       practiceCorrect: this.practiceCorrect,
+      practiceRoom: this.practiceRoom,
+      practiceDoorRect,
+      comboEvent: this.comboEvent,
+      screenFlash: {
+        opacity: this.screenFlashAlpha,
+        color: this.screenFlashColor,
+      },
+      shakeAmount: Math.min(1, this.shake),
+      feverIntensity: this.combo >= 5 && this.phase === 'playing' ? Math.min(1.5, 0.55 + (this.combo - 5) * 0.16) : 0,
+      streakHeat: this.phase === 'playing' ? Math.min(1, this.combo / 5) : 0,
     });
   }
 
@@ -2659,10 +3208,14 @@ export class TrashDunkEngine {
       this.arena.ribbonTex.dispose();
       this.arena.disposeCrowd();
     }
+    this.corridor?.dispose();
     this.cat?.dispose();
     this.shadowTex?.dispose();
     this.shadowMat?.dispose();
     this.confettiGeo?.dispose();
+    this.streamerGeo?.dispose();
+    this.washiGeo?.dispose();
+    this.washiMat?.dispose();
     this.dustGeo?.dispose();
     this.sparkGeo?.dispose();
     this.ringGeo?.dispose();

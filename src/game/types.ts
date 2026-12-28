@@ -103,7 +103,7 @@ export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
   practice: {
     id: 'practice',
     label: '練習(4択)',
-    sublabel: '拾う部屋→飛んで4択パネル · 全221品目 · 時間無制限',
+    sublabel: '障子破り4択道場 · 全221品目 · 時間無制限',
     duration: 0,
     movingHoopsAt: -1,
     missPenaltySec: 0,
@@ -176,7 +176,7 @@ export interface FloatingText {
   scale: number;
 }
 
-export type PracticeStage = 'pickup' | 'toQuiz' | 'quiz' | 'result' | 'toPickup';
+export type PracticeStage = 'pickup' | 'toQuiz' | 'quiz' | 'breach' | 'bounce' | 'result' | 'toPickup';
 
 export interface PracticeResultInfo {
   picked: TrashCategory;
@@ -251,4 +251,31 @@ export interface HudSnapshot {
   practiceResult: PracticeResultInfo | null;
   practiceAnswered: number;
   practiceCorrect: number;
+  practiceRoom: number;
+  practiceDoorRect: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    category: TrashCategory;
+    isResultCorrect: boolean;
+  } | null;
+  comboEvent: {
+    id: number;
+    combo: number;
+    isFeverStart: boolean;
+    isMilestone: boolean;
+    isGold: boolean;
+    isPowerSlam: boolean;
+    color: string;
+    x: number;
+    y: number;
+  } | null;
+  screenFlash: {
+    opacity: number;
+    color: string;
+  };
+  shakeAmount: number;
+  feverIntensity: number;
+  streakHeat: number;
 }

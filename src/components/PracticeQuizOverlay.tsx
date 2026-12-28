@@ -1,10 +1,12 @@
-import { ArrowRight, CheckCircle2, Flame, Hexagon, Package, Recycle, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, XCircle } from 'lucide-react';
+import { WA_DOOR_COLORS } from '../game/practiceCorridor';
 import { CATEGORY_META, PracticeResultInfo, PracticeStage, TrashCategory } from '../game/types';
 
 interface PracticeQuizOverlayProps {
   stage: PracticeStage;
   itemName: string;
   isGold: boolean;
+  room: number;
   selected: TrashCategory | null;
   result: PracticeResultInfo | null;
   streak: number;
@@ -14,197 +16,126 @@ interface PracticeQuizOverlayProps {
   onNext: () => void;
 }
 
-const CHOICES: Array<{
-  cat: TrashCategory;
-  keyNum: string;
-  bg: string;
-  hover: string;
-  border: string;
-}> = [
-  {
-    cat: 'burn',
-    keyNum: '1',
-    bg: 'bg-red-600/90',
-    hover: 'hover:bg-red-500',
-    border: 'border-red-300/70',
-  },
-  {
-    cat: 'res',
-    keyNum: '2',
-    bg: 'bg-emerald-600/90',
-    hover: 'hover:bg-emerald-500',
-    border: 'border-emerald-300/70',
-  },
-  {
-    cat: 'nonburn',
-    keyNum: '3',
-    bg: 'bg-sky-600/90',
-    hover: 'hover:bg-sky-500',
-    border: 'border-sky-300/70',
-  },
-  {
-    cat: 'other',
-    keyNum: '4',
-    bg: 'bg-amber-600/90',
-    hover: 'hover:bg-amber-500',
-    border: 'border-amber-300/70',
-  },
-];
-
-function ChoiceIcon({ category, className }: { category: TrashCategory; className?: string }) {
-  if (category === 'burn') return <Flame className={className} aria-hidden="true" />;
-  if (category === 'res') return <Recycle className={className} aria-hidden="true" />;
-  if (category === 'nonburn') return <Hexagon className={className} aria-hidden="true" />;
-  return <Package className={className} aria-hidden="true" />;
-}
-
 export function PracticeQuizOverlay({
   stage,
   itemName,
   isGold,
-  selected,
+  room,
   result,
   streak,
-  answered,
-  correct,
-  onChoose,
   onNext,
 }: PracticeQuizOverlayProps) {
-  if (stage === 'toQuiz') {
-    return (
-      <div className="fixed inset-x-0 top-[22%] z-20 flex justify-center pointer-events-none px-4">
-        <div
-          className="text-center font-black text-2xl sm:text-3xl text-amber-300 tracking-wide"
-          style={{ textShadow: '0 3px 0 #07131f, 0 8px 20px rgba(0,0,0,0.8)' }}
-        >
-          奥の分別ルームへ移動中…
-        </div>
-      </div>
-    );
+  if (stage === 'breach' || stage === 'bounce') {
+    return null;
   }
 
   if (stage !== 'quiz' && stage !== 'result') return null;
 
-  const accuracy = answered > 0 ? Math.round((correct / answered) * 100) : 0;
-
   return (
-    <div
-      className="fixed inset-x-0 z-20 flex flex-col items-center px-3 sm:px-6 pointer-events-none"
-      style={{ bottom: 'calc(18px + env(safe-area-inset-bottom, 0px))' }}
-    >
-      <div className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-white/20 bg-[#07131f]/92 backdrop-blur-md p-4 sm:p-5 shadow-2xl">
-        {/* Quiz prompt header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-          <div className="min-w-0">
-            <div className="text-[11px] font-bold text-sky-300 tracking-wide">
-              {stage === 'quiz'
-                ? '分別クイズ · 適切なパネルを選ぼう'
-                : result?.isCorrect
-                  ? 'GREAT! 正解です'
-                  : '確認しよう！'}
-            </div>
-            <div className="text-lg sm:text-2xl font-black text-white leading-tight truncate">
-              {isGold && <span className="text-amber-300 mr-1.5">黄金</span>}
-              {itemName}
-            </div>
-          </div>
-          <div className="text-right shrink-0 tabular-nums">
-            <div className="text-xs font-bold text-slate-300">
-              {correct}/{answered}問正解 ({accuracy}%)
-            </div>
+    <>
+      {/* Top hanging wooden plaque (木札) prompt — keeps the cat & 4 shoji doors completely unobstructed */}
+      <div
+        className="fixed inset-x-0 z-20 flex flex-col items-center px-3 pointer-events-none"
+        style={{ top: 'calc(58px + env(safe-area-inset-top, 0px))' }}
+      >
+        <div className="pointer-events-auto relative wa-plaque w-full max-w-md sm:max-w-lg rounded-md border-2 border-[#c89e4b]/80 px-4 py-2.5 sm:px-5 sm:py-3 text-center">
+          {/* Traditional gold-leaf corner rivets */}
+          <span className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />
+          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />
+          <span className="absolute bottom-1.5 left-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />
+          <span className="absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rotate-45 bg-[#e5c46c]/80" aria-hidden="true" />
+
+          {/* Small decorative header line */}
+          <div className="flex items-center justify-center gap-2 text-[11px] font-wa font-bold tracking-[0.18em] text-[#e5c46c]">
+            <span className="w-5 h-px bg-[#c89e4b]/60" aria-hidden="true" />
+            <span>第{room}の間</span>
+            <span>·</span>
+            <span>お題</span>
             {streak >= 2 && (
-              <div className="text-[11px] font-black text-amber-300">{streak}連続正解!</div>
+              <>
+                <span>·</span>
+                <span className="text-[#f09b7e]">{streak}連破</span>
+              </>
             )}
+            <span className="w-5 h-px bg-[#c89e4b]/60" aria-hidden="true" />
           </div>
-        </div>
 
-        {/* 4 big tactile sorting panels */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-          {CHOICES.map(({ cat, keyNum, bg, hover, border }) => {
-            const meta = CATEGORY_META[cat];
-            const isSelected = selected === cat;
-            const isCorrectChoice = result?.correct === cat;
-            const isWrongPick = result && result.picked === cat && !result.isCorrect;
+          {/* Item name in crisp washi-cream Mincho typography */}
+          <div
+            className="font-wa text-xl sm:text-3xl font-extrabold text-[#faf2de] leading-snug tracking-wide mt-0.5 truncate"
+            style={{ textShadow: '0 2px 6px rgba(0,0,0,0.8)' }}
+          >
+            {isGold && <span className="text-[#f0d078] mr-1.5">黄金</span>}
+            {itemName}
+          </div>
 
-            let stateClass = `${bg} ${hover} ${border} text-white`;
-            if (stage === 'quiz' && isSelected) {
-              stateClass = `${bg} border-amber-300 ring-2 ring-amber-300 text-white scale-[1.03]`;
-            } else if (stage === 'result') {
-              if (isCorrectChoice) {
-                stateClass =
-                  'bg-emerald-500 border-amber-200 ring-2 ring-amber-300 text-slate-950 scale-[1.02]';
-              } else if (isWrongPick) {
-                stateClass = 'bg-rose-700/90 border-rose-300 ring-2 ring-rose-300 text-white opacity-95';
-              } else {
-                stateClass = 'bg-slate-800/75 border-white/10 text-slate-400 opacity-55';
-              }
-            }
+          {/* Quiz call-to-action */}
+          {stage === 'quiz' && (
+            <div className="mt-1 flex items-center justify-center gap-2 text-xs sm:text-sm font-brush tracking-[0.14em] text-[#f0d078]">
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#b83227]" aria-hidden="true" />
+              正解の障子を選べ！
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#b83227]" aria-hidden="true" />
+            </div>
+          )}
 
-            return (
-              <button
-                key={cat}
-                type="button"
-                disabled={stage !== 'quiz'}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChoose(cat);
-                }}
-                className={`relative flex flex-col items-center justify-center gap-1 py-3 sm:py-4 px-2 rounded-xl border-2 font-black shadow-lg transition-all cursor-pointer disabled:cursor-default active:scale-95 ${stateClass}`}
-              >
-                <span className="absolute top-1.5 left-2 text-[10px] font-num opacity-80">
-                  {keyNum}
-                </span>
-                <ChoiceIcon category={cat} className="w-6 h-6 sm:w-7 sm:h-7" />
-                <span className="text-sm sm:text-base whitespace-nowrap">{meta.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Result explanation card + Next Room button */}
-        {stage === 'result' && result ? (
-          <div className="mt-3.5 rounded-xl border border-white/15 bg-slate-900/90 p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="min-w-0 flex items-start gap-2.5">
-              {result.isCorrect ? (
-                <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-              ) : (
-                <XCircle className="w-6 h-6 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
-              )}
-              <div className="min-w-0">
-                <div className="text-sm sm:text-base font-black text-white flex flex-wrap items-center gap-x-2">
-                  <span className={result.isCorrect ? 'text-emerald-300' : 'text-rose-300'}>
-                    {result.isCorrect ? '正解！' : 'おしい！'}
-                  </span>
-                  <span className="text-xs font-bold text-slate-300">
-                    公式区分:
-                    <span className={`ml-1 ${CATEGORY_META[result.correct].textClass}`}>
-                      {result.officialCategory}
+          {/* Compact result explanation anchored cleanly right inside the top plaque (cat remains clear) */}
+          {stage === 'result' && result && (
+            <div className="mt-2.5 pt-2.5 border-t border-[#c89e4b]/35 text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+              <div className="min-w-0 flex items-start gap-2">
+                {result.isCorrect ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#7ad096] shrink-0 mt-0.5" aria-hidden="true" />
+                ) : (
+                  <XCircle className="w-5 h-5 text-[#e6786a] shrink-0 mt-0.5" aria-hidden="true" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-wa text-sm font-bold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className={result.isCorrect ? 'text-[#8ce0a8]' : 'text-[#f08b7e]'}>
+                      {result.isCorrect ? '見事、正解！' : 'おしい、枠に弾かれた…'}
                     </span>
-                  </span>
-                </div>
-                <div className="text-xs text-slate-200 mt-1 leading-relaxed">
-                  {result.tip}
+                    <span
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-sm text-[11px] font-wa font-bold text-[#faf2de] border border-[#e5c46c]/55"
+                      style={{ backgroundColor: WA_DOOR_COLORS[result.correct] }}
+                    >
+                      {result.officialCategory || CATEGORY_META[result.correct].label}
+                    </span>
+                  </div>
+                  <div className="font-wa text-xs text-[#efe3c8]/90 mt-1 leading-relaxed">
+                    {result.tip}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  onNext();
+                }}
+                className="w-full sm:w-auto shrink-0 py-2 px-3.5 rounded-sm bg-[#b83227] hover:bg-[#cc3c30] active:translate-y-0.5 border border-[#e5c46c]/85 text-[#faf2de] font-wa font-bold text-xs sm:text-sm tracking-wider flex items-center justify-center gap-1.5 shadow-[0_3px_0_#591712] cursor-pointer whitespace-nowrap"
+              >
+                正解を破る
+                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-sm bg-black/25 border border-[#e5c46c]/50 text-[10px] font-wa font-bold leading-none text-[#f3d98b]">
+                  Enter
+                </kbd>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNext();
-              }}
-              className="w-full sm:w-auto shrink-0 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 shadow-[0_4px_0_#92400e] cursor-pointer whitespace-nowrap"
-            >
-              次のゴミへ
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        ) : (
-          <div className="mt-2.5 text-center text-[11px] font-bold text-slate-400">
-            パネルをタップ / 1〜4キー / ←→＋Space で決定
-          </div>
-        )}
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Ultra-slim, boxless hint along very bottom edge so cat stays completely unobstructed */}
+      {stage === 'quiz' && (
+        <div
+          className="fixed inset-x-0 z-10 pointer-events-none text-center font-wa text-[11px] sm:text-xs font-semibold tracking-[0.12em] text-[#f5ebd6]/80"
+          style={{
+            bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))',
+            textShadow: '0 1px 4px rgba(0,0,0,0.92), 0 0 8px rgba(0,0,0,0.65)',
+          }}
+        >
+          障子をタップ ／ ← → ＋ Enter ／ 1〜4キー
+        </div>
+      )}
+    </>
   );
 }

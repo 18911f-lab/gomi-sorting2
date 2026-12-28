@@ -3,6 +3,7 @@ import { Flame, Hexagon, Package, Pause, Recycle, Sparkles, Volume2, VolumeX, Za
 import { CatEditorModal, CatEditorTab } from './components/CatEditorModal';
 import { PauseOverlay, ResultOverlay, TitleOverlay } from './components/Overlays';
 import { PracticeQuizOverlay } from './components/PracticeQuizOverlay';
+import { ScreenFxLayer } from './components/ScreenFxLayer';
 import { ShibuyaDictModal } from './components/ShibuyaDictModal';
 import {
   CatConfig,
@@ -12,6 +13,7 @@ import {
   PlayerProgress,
 } from './game/catConfig';
 import { TrashDunkEngine } from './game/engine';
+import { WA_DOOR_COLORS } from './game/practiceCorridor';
 import { CATEGORY_META, type HudSnapshot, type TrashCategory } from './game/types';
 
 function CategoryIcon({ category }: { category: TrashCategory }) {
@@ -56,8 +58,13 @@ export default function App() {
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!hud || hud.phase !== 'playing') return;
-    if (hud.mode === 'practice' && hud.practiceStage !== 'pickup') return;
     if ((e.target as HTMLElement).closest('button')) return;
+    if (hud.mode === 'practice') {
+      if (hud.practiceStage === 'quiz') {
+        engineRef.current?.pickShojiAt(e.clientX, e.clientY);
+      }
+      return;
+    }
     if (stickOrigin.current) return;
     stickOrigin.current = {
       x: e.clientX,
@@ -119,33 +126,59 @@ export default function App() {
 
   const isPlaying = hud?.phase === 'playing';
   const isPractice = hud?.mode === 'practice';
-  const inPracticeQuiz = Boolean(
-    isPlaying && isPractice && hud?.practiceStage && hud.practiceStage !== 'pickup',
-  );
+  const inPracticeQuiz = Boolean(isPlaying && isPractice);
   const urgentTime = Boolean(isPlaying && !isPractice && hud && hud.timeLeft <= 15);
   const showHintBadge = hud?.held && hud.held.scanned && !isPractice;
+
+  const shakePx = isPlaying && hud ? hud.shakeAmount * hud.shakeAmount * 12 : 0;
+  const shakeX = shakePx > 0.2 ? Math.sin(performance.now() * 0.09) * shakePx : 0;
+  const shakeY = shakePx > 0.2 ? Math.cos(performance.now() * 0.13) * shakePx * 0.78 : 0;
+  const hudShakeStyle =
+    shakePx > 0.2
+      ? { transform: `translate3d(${shakeX.toFixed(1)}px, ${shakeY.toFixed(1)}px, 0)` }
+      : undefined;
 
   return (
     <div
       className="relative w-full h-full overflow-hidden bg-[#08111a] touch-none"
       onPointerDown={handleStagePointerDown}
     >
-      {/* Isolated WebGL canvas mount */}
+      {/* Isolated WebGL canvas mount (full-bleed; shakes natively via 3D camera!) */}
       <div ref={mountRef} className="fixed inset-0" />
+
+      {/* Vivid screen-space particle & shockwave eruption canvas */}
+      <ScreenFxLayer
+        comboEvent={hud?.comboEvent ?? null}
+        fever={Boolean(isPlaying && hud?.fever)}
+        feverIntensity={hud?.feverIntensity ?? 0}
+        active={Boolean(isPlaying)}
+      />
+
+      {/* Brief impact flash burst */}
+      {isPlaying && hud && hud.screenFlash.opacity > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none z-[14] mix-blend-screen"
+          style={{
+            background: `radial-gradient(circle at 50% 38%, ${hud.screenFlash.color} 0%, transparent 72%)`,
+            opacity: hud.screenFlash.opacity,
+          }}
+        />
+      )}
 
       {/* Speed lines overlay during dash */}
       {isPlaying && hud?.dashing && (
         <div className="speed-lines fixed inset-0 pointer-events-none z-10 opacity-90" />
       )}
 
-      {/* Subtle golden vignette during FEVER */}
+      {/* Vivid prismatic rainbow rays & pulsing frame during FEVER */}
       {isPlaying && hud?.fever && (
-        <div
-          className="fixed inset-0 pointer-events-none z-10"
-          style={{
-            boxShadow: 'inset 0 0 90px rgba(251, 191, 36, 0.28)',
-          }}
-        />
+        <>
+          <div
+            className="fever-rays fixed inset-[-18%] pointer-events-none z-10"
+            style={{ opacity: Math.min(0.85, 0.38 + hud.feverIntensity * 0.28) }}
+          />
+          <div className="fever-frame fixed inset-0 pointer-events-none z-10" />
+        </>
       )}
 
       {/* World-space goal labels above backboards */}
@@ -229,8 +262,8 @@ export default function App() {
         </>
       )}
 
-      {/* Hoop lock-on reticle (silently tracks moving hoop arrival point) */}
-      {isPlaying && hud?.aimGoal && hud.aimGoal.screen.visible && (
+      {/* Hoop lock-on reticle (stadium modes only; practice uses shoji-frame UI below) */}
+      {isPlaying && !isPractice && hud?.aimGoal && hud.aimGoal.screen.visible && (
         <div
           className={`fixed pointer-events-none z-10 w-[124px] h-[124px] rounded-full reticle-spin-rev border-4 border-dashed ${
             hud.aimGoal.isPowerSlam
@@ -243,6 +276,68 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Shoji-frame rectangular selection UI for Practice Dojo */}
+      {isPlaying && isPractice && hud?.practiceDoorRect && (() => {
+        const rect = hud.practiceDoorRect;
+        const accent = rect.isResultCorrect
+          ? '#e5c46c'
+          : WA_DOOR_COLORS[rect.category];
+        const cornerColor = rect.isResultCorrect ? '#f3d98b' : '#e5c46c';
+        const glow = rect.isResultCorrect
+          ? 'rgba(229,196,108,0.72)'
+          : `${accent}cc`;
+        return (
+          <div
+            className="fixed pointer-events-none z-[15] transition-all duration-150 ease-out"
+            style={{
+              left: rect.left - 6,
+              top: rect.top - 6,
+              width: rect.width + 12,
+              height: rect.height + 12,
+            }}
+          >
+            {/* Subtle glowing lacquer-gold frame matching shoji rectangle */}
+            <div
+              className={`absolute inset-0 rounded-[2px] border-2 ${rect.isResultCorrect ? 'animate-pulse' : ''}`}
+              style={{
+                borderColor: rect.isResultCorrect ? '#f3d98b' : 'rgba(245,235,214,0.75)',
+                boxShadow: `0 0 22px ${glow}, inset 0 0 18px ${glow}`,
+                backgroundColor: rect.isResultCorrect
+                  ? 'rgba(229,196,108,0.08)'
+                  : 'rgba(250,242,222,0.05)',
+              }}
+            />
+            {/* 4 crisp traditional gold-leaf L-shaped corner brackets */}
+            <div
+              className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4"
+              style={{ borderColor: cornerColor }}
+            />
+            <div
+              className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4"
+              style={{ borderColor: cornerColor }}
+            />
+            <div
+              className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4"
+              style={{ borderColor: cornerColor }}
+            />
+            <div
+              className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4"
+              style={{ borderColor: cornerColor }}
+            />
+            {/* Compact Japanese wooden-tag key prompt anchored cleanly on bottom-inside or top edge */}
+            <div
+              className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-[2px] bg-[#1a110d]/95 border font-wa text-[11px] font-bold tracking-[0.14em] shadow-lg"
+              style={{
+                borderColor: cornerColor,
+                color: rect.isResultCorrect ? '#f3d98b' : '#faf2de',
+              }}
+            >
+              {rect.isResultCorrect ? 'Enter で正解を破る' : 'Enter で突破'}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Floating world-space score popups */}
       {hud?.popups.map((p) => (
@@ -276,17 +371,40 @@ export default function App() {
         </div>
       ))}
 
-      {/* Center arcade callout */}
+      {/* Center arcade callout + burst ring */}
       {isPlaying && hud?.lastCallout && (
         <div
-          key={hud.lastCallout.id}
-          className="callout-anim fixed left-1/2 top-[23%] z-20 pointer-events-none font-num text-3xl sm:text-5xl font-black whitespace-nowrap tracking-wide"
-          style={{
-            color: hud.lastCallout.color,
-            textShadow: '0 4px 0 #000, 0 10px 24px rgba(0,0,0,0.7)',
-          }}
+          className="fixed inset-0 pointer-events-none z-20"
+          style={hudShakeStyle}
         >
-          {hud.lastCallout.text}
+          {hud.comboEvent && hud.combo >= 2 && (
+            <div
+              key={`ring-${hud.comboEvent.id}`}
+              className="callout-ring fixed left-1/2 top-[23%] z-[19] pointer-events-none w-44 h-44 rounded-full border-solid"
+              style={{
+                borderColor: hud.fever ? '#ff4fa3' : hud.lastCallout.color,
+                boxShadow: `0 0 28px ${hud.fever ? '#fde047' : hud.lastCallout.color}`,
+              }}
+            />
+          )}
+          <div
+            key={hud.lastCallout.id}
+            className={`${
+              hud.fever || hud.combo >= 3 ? 'callout-anim-super' : 'callout-anim'
+            } ${
+              isPractice ? 'font-brush tracking-[0.12em] ' : 'font-num tracking-wide '
+            }fixed left-1/2 ${isPractice ? 'top-[38%]' : 'top-[23%]'} z-20 pointer-events-none text-3xl sm:text-5xl font-black whitespace-nowrap`}
+            style={{
+              color: isPractice ? '#f3d98b' : hud.lastCallout.color,
+              textShadow: isPractice
+                ? '0 3px 0 #1b110d, 0 0 18px rgba(184,50,39,0.75), 0 8px 22px rgba(0,0,0,0.8)'
+                : hud.fever
+                  ? '0 4px 0 #000, 0 0 22px #ff2e97, 0 0 42px #fde047'
+                  : '0 4px 0 #000, 0 0 18px rgba(253,224,71,0.55), 0 10px 24px rgba(0,0,0,0.75)',
+            }}
+          >
+            {hud.lastCallout.text}
+          </div>
         </div>
       )}
 
@@ -294,18 +412,21 @@ export default function App() {
       {hud && hud.phase !== 'title' && (
         <header
           className="fixed left-3 right-3 sm:left-5 sm:right-5 z-20 flex items-start justify-between gap-4 pointer-events-none"
-          style={{ top: 'calc(10px + env(safe-area-inset-top, 0px))' }}
+          style={{ top: 'calc(10px + env(safe-area-inset-top, 0px))', ...hudShakeStyle }}
         >
-          {/* Score & Combo (clean unboxed typography) */}
+          {/* Score & Combo (clean unboxed typography; traditional gold/washi styling in Practice Dojo) */}
           <div className="flex flex-col">
             <div className="flex items-baseline gap-2.5">
               <span
-                className="font-num text-2xl sm:text-3xl font-black text-amber-400 tabular-nums leading-none"
+                className={`${isPractice ? 'font-wa text-[#f3d98b]' : 'font-num text-amber-400'} text-2xl sm:text-3xl font-black tabular-nums leading-none`}
                 style={{ textShadow: '0 2px 6px rgba(0,0,0,0.85)' }}
               >
                 {hud.score}
               </span>
-              <span className="text-xs font-bold text-slate-200" style={{ textShadow: '0 1px 4px #000' }}>
+              <span
+                className={`text-xs font-bold ${isPractice ? 'font-wa text-[#efe3c8]' : 'text-slate-200'}`}
+                style={{ textShadow: '0 1px 4px #000' }}
+              >
                 点
               </span>
               {hud.scoreMult > 1 && (
@@ -316,56 +437,119 @@ export default function App() {
                   ×{hud.scoreMult}
                 </span>
               )}
-              <span className="text-slate-400 text-xs">·</span>
+              <span className={isPractice ? 'text-[#c89e4b]/60 text-xs' : 'text-slate-400 text-xs'}>·</span>
               <span
-                className={`text-xs sm:text-sm font-black tabular-nums ${
-                  hud.fever ? 'text-amber-300' : 'text-sky-300'
+                key={`combo-${hud.combo}-${hud.fever ? 'f' : 'n'}`}
+                className={`${isPractice ? 'font-wa tracking-wider ' : ''}text-xs sm:text-sm font-black tabular-nums ${
+                  hud.combo > 0 ? 'combo-punch ' : ''
+                }${
+                  hud.fever
+                    ? isPractice
+                      ? 'text-[#f3d98b] text-sm sm:text-base'
+                      : 'fever-text text-sm sm:text-base'
+                    : hud.combo >= 3
+                      ? isPractice
+                        ? 'text-[#f0b47a]'
+                        : 'text-amber-300'
+                      : isPractice
+                        ? 'text-[#efe3c8]'
+                        : 'text-sky-300'
                 }`}
-                style={{ textShadow: '0 1px 4px #000' }}
+                style={
+                  hud.fever && !isPractice
+                    ? undefined
+                    : {
+                        textShadow:
+                          hud.combo >= 3
+                            ? isPractice
+                              ? '0 1px 4px #000, 0 0 12px rgba(229,196,108,0.65)'
+                              : '0 1px 4px #000, 0 0 12px rgba(251,191,36,0.75)'
+                            : '0 1px 4px #000',
+                      }
+                }
               >
-                {hud.fever ? `FEVER ×${hud.combo}` : `COMBO ${hud.combo}`}
+                {isPractice
+                  ? hud.fever
+                    ? `絶好調 ${hud.combo}連破`
+                    : `${hud.combo}連破`
+                  : hud.fever
+                    ? `FEVER ×${hud.combo}`
+                    : `COMBO ${hud.combo}`}
               </span>
             </div>
 
-            {/* Held item readout */}
-            <div
-              className="mt-1.5 text-xs sm:text-sm font-bold text-slate-100 flex items-center gap-1.5"
-              style={{ textShadow: '0 1px 4px #000' }}
-            >
-              <span className="text-slate-400">所持:</span>
-              {hud.held ? (
-                <>
-                  {hud.held.gold && (
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                  )}
-                  <span className={hud.held.gold ? 'text-amber-300' : 'text-white'}>
-                    {hud.held.gold ? '黄金 ' : ''}
-                    {hud.held.name}
-                  </span>
-                  {showHintBadge && (
-                    <>
-                      <span className="text-slate-500">·</span>
-                      <span className={CATEGORY_META[hud.held.category].textClass}>
-                        {CATEGORY_META[hud.held.category].label}
-                        {hud.hoopCount === 2
-                          ? hud.held.category === 'burn'
-                            ? '(左)'
-                            : '(右)'
-                          : ''}
-                      </span>
-                    </>
-                  )}
-                </>
-              ) : (
-                <span className="text-slate-300">手ぶら</span>
-              )}
-            </div>
-            {hud.held && hud.mode === 'practice' && hud.practiceStage === 'result' && (
+            {/* Sleek FEVER charge / rainbow gauge */}
+            {(hud.combo > 0 || hud.fever) && (
+              <div className="mt-1.5 flex items-center gap-1 w-36 sm:w-44">
+                {hud.fever ? (
+                  <div className="h-2 w-full rounded-full bg-black/55 border border-amber-200/70 overflow-hidden shadow-[0_0_14px_rgba(255,79,163,0.65)]">
+                    <div className="fever-bar h-full w-full" />
+                  </div>
+                ) : (
+                  Array.from({ length: 5 }).map((_, i) => {
+                    const filled = i < hud.combo;
+                    return (
+                      <div
+                        key={i}
+                        className="h-1.5 flex-1 rounded-full overflow-hidden bg-black/55 border border-white/20"
+                      >
+                        {filled && (
+                          <div
+                            className="h-full w-full transition-all duration-150"
+                            style={{
+                              background:
+                                hud.combo >= 4
+                                  ? 'linear-gradient(90deg, #ff4fa3, #fde047)'
+                                  : hud.combo >= 3
+                                    ? 'linear-gradient(90deg, #f59e0b, #fde047)'
+                                    : 'linear-gradient(90deg, #38bdf8, #34d399)',
+                              boxShadow:
+                                hud.combo >= 3
+                                  ? '0 0 8px rgba(253,224,71,0.8)'
+                                  : '0 0 6px rgba(56,189,248,0.65)',
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* Held item readout (hidden in Shoji Dojo where current item is framed in header card) */}
+            {!isPractice && (
               <div
-                className="mt-0.5 max-w-[260px] sm:max-w-[360px] text-[11px] text-slate-200 leading-snug truncate"
+                className="mt-1.5 text-xs sm:text-sm font-bold text-slate-100 flex items-center gap-1.5"
                 style={{ textShadow: '0 1px 4px #000' }}
               >
-                {hud.held.officialCategory} · {hud.held.shortDesc}
+                <span className="text-slate-400">所持:</span>
+                {hud.held ? (
+                  <>
+                    {hud.held.gold && (
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className={hud.held.gold ? 'text-amber-300' : 'text-white'}>
+                      {hud.held.gold ? '黄金 ' : ''}
+                      {hud.held.name}
+                    </span>
+                    {showHintBadge && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className={CATEGORY_META[hud.held.category].textClass}>
+                          {CATEGORY_META[hud.held.category].label}
+                          {hud.hoopCount === 2
+                            ? hud.held.category === 'burn'
+                              ? '(左)'
+                              : '(右)'
+                            : ''}
+                        </span>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-slate-300">手ぶら</span>
+                )}
               </div>
             )}
           </div>
@@ -375,16 +559,16 @@ export default function App() {
             {isPractice ? (
               <div className="text-right mr-1 min-w-[96px]">
                 <div
-                  className="font-num text-xl sm:text-2xl font-black text-sky-300 tabular-nums leading-none"
+                  className="font-wa text-xl sm:text-2xl font-extrabold text-[#f3d98b] tracking-wider tabular-nums leading-none"
                   style={{ textShadow: '0 2px 6px rgba(0,0,0,0.85)' }}
                 >
-                  {hud.practiceCorrect}/{hud.practiceAnswered}
+                  第{hud.practiceRoom}の間
                 </div>
                 <div
-                  className="text-[10px] font-bold text-slate-200 leading-tight mt-0.5 whitespace-nowrap"
+                  className="font-wa text-[10px] font-bold text-[#efe3c8]/85 tracking-wider leading-tight mt-0.5 whitespace-nowrap"
                   style={{ textShadow: '0 1px 4px #000' }}
                 >
-                  練習モード · 時間無制限
+                  障子道場 · 正解 {hud.practiceCorrect}/{hud.practiceAnswered}
                 </div>
               </div>
             ) : (
@@ -420,7 +604,11 @@ export default function App() {
               type="button"
               onClick={() => engineRef.current?.toggleMute()}
               aria-label={hud.muted ? '音声をオンにする' : '音声をミュートにする'}
-              className="w-10 h-10 rounded-lg bg-[#08131f]/88 border border-white/15 text-white hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center cursor-pointer ${
+                isPractice
+                  ? 'bg-[#1a110d]/90 border-[#c89e4b]/50 text-[#faf2de] hover:bg-[#2c1e16]'
+                  : 'bg-[#08131f]/88 border-white/15 text-white hover:bg-slate-800'
+              }`}
             >
               {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -428,7 +616,11 @@ export default function App() {
               type="button"
               onClick={() => engineRef.current?.setPaused(hud.phase === 'playing')}
               aria-label="一時停止"
-              className="w-10 h-10 rounded-lg bg-[#08131f]/88 border border-white/15 text-white hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center cursor-pointer ${
+                isPractice
+                  ? 'bg-[#1a110d]/90 border-[#c89e4b]/50 text-[#faf2de] hover:bg-[#2c1e16]'
+                  : 'bg-[#08131f]/88 border-white/15 text-white hover:bg-slate-800'
+              }`}
             >
               <Pause className="w-4 h-4" />
             </button>
@@ -516,12 +708,13 @@ export default function App() {
         </>
       )}
 
-      {/* 2-room Practice Mode 4-panel quiz overlay */}
+      {/* Shoji-breaking Practice Dojo 4-panel overlay */}
       {isPlaying && hud?.mode === 'practice' && hud.practiceStage && hud.held && (
         <PracticeQuizOverlay
           stage={hud.practiceStage}
           itemName={hud.held.name}
           isGold={hud.held.gold}
+          room={hud.practiceRoom}
           selected={hud.practiceSelected}
           result={hud.practiceResult}
           streak={hud.combo}

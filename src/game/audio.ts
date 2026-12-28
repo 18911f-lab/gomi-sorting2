@@ -139,6 +139,29 @@ export class ArcadeAudio {
     this.tone(165, 95, 0.32, 'square', 0.06, 0.12);
   }
 
+  public playShojiBreak(combo: number, gold: boolean) {
+    // Crisp tearing washi paper burst (layered bandpass noise)
+    this.noiseBurst(0.24, 3400, 1100, 0.13, 0);
+    this.noiseBurst(0.18, 2200, 750, 0.1, 0.03);
+    // Wooden lattice snap + punchy breakthrough bass
+    this.tone(175, 48, 0.28, 'triangle', 0.15, 0);
+    this.tone(720, 420, 0.07, 'square', 0.045, 0.01);
+    // Rising pentatonic dojo chime (hyoshigi-inspired clarity)
+    const note = PENTATONIC[Math.min(PENTATONIC.length - 1, Math.max(0, combo - 1))];
+    this.tone(note, note * 1.015, 0.26, 'triangle', 0.08, 0.04);
+    if (gold) {
+      this.tone(note * 1.25, note * 1.25, 0.24, 'sine', 0.065, 0.08);
+      this.tone(note * 1.5, note * 1.5, 0.32, 'sine', 0.07, 0.13);
+    }
+  }
+
+  public playShojiThud() {
+    // Comical wooden frame bounce when hitting the wrong shoji door
+    this.tone(165, 92, 0.18, 'triangle', 0.13, 0);
+    this.tone(120, 78, 0.16, 'sawtooth', 0.055, 0.06);
+    this.noiseBurst(0.08, 520, 260, 0.06, 0);
+  }
+
   public playCountdown(finalTick: boolean) {
     this.tone(finalTick ? 880 : 620, finalTick ? 880 : 620, finalTick ? 0.14 : 0.09, 'square', 0.05);
   }
