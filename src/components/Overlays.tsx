@@ -1,0 +1,381 @@
+import { Award, BookOpen, Cat, Pause, Play, RotateCcw, Trophy } from 'lucide-react';
+import { SHIBUYA_META } from '../game/shibuyaData';
+import { CATEGORY_META, GameMode, GameSummary, MODE_CONFIGS } from '../game/types';
+
+interface TitleOverlayProps {
+  mode: GameMode;
+  bestScore: number;
+  catName: string;
+  onSelectMode: (m: GameMode) => void;
+  onStart: () => void;
+  onOpenDict: () => void;
+  onOpenCatEditor: () => void;
+}
+
+const MODES: GameMode[] = ['standard', 'hard', 'blitz', 'practice'];
+
+export function TitleOverlay({
+  mode,
+  bestScore,
+  catName,
+  onSelectMode,
+  onStart,
+  onOpenDict,
+  onOpenCatEditor,
+}: TitleOverlayProps) {
+  const cfg = MODE_CONFIGS[mode];
+
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col items-center justify-between px-5 py-8 sm:py-12 pointer-events-none">
+      {/* Upper brand title over live 3D arena */}
+      <div className="text-center mt-2 sm:mt-4">
+        <div
+          className="text-xs sm:text-sm font-bold tracking-widest text-amber-300 mb-1.5"
+          style={{ textShadow: '0 2px 10px rgba(0,0,0,0.85)' }}
+        >
+          3D TRASH SORTING BASKETBALL
+        </div>
+        <h1
+          className="text-5xl sm:text-6xl font-black tracking-tight text-white"
+          style={{
+            textShadow: '0 4px 0 #0a1624, 0 10px 28px rgba(0,0,0,0.75)',
+            textWrap: 'balance',
+          }}
+        >
+          分別ダンク <span className="font-num text-amber-400">DX</span>
+        </h1>
+      </div>
+
+      {/* Bottom control card keeping the live warm-up cat & arena hoops visible in center */}
+      <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-white/15 bg-[#08131f]/90 p-5 sm:p-6 shadow-2xl">
+        <p className="text-sm text-slate-200 leading-relaxed text-center mb-4">
+          {mode === 'practice' ? (
+            <>
+              <span className="font-bold text-sky-300">拾う部屋</span>でゴミを拾うと奥の部屋へジャンプ！
+              <br />
+              <span className="text-amber-300 font-bold">
+                4択パネルで全{SHIBUYA_META.totalItems}品目の分別をじっくり練習
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-bold text-sky-300">{SHIBUYA_META.municipality}ルール</span>でゴミを拾い、
+              {cfg.hoopCount === 4 ? (
+                <>
+                  <span className="font-bold text-red-400">可燃</span>・
+                  <span className="font-bold text-emerald-400">資源</span>・
+                  <span className="font-bold text-sky-400">不燃</span>・
+                  <span className="font-bold text-amber-300">粗大/他</span> にダンク！
+                </>
+              ) : (
+                <>
+                  <span className="font-bold text-red-400">可燃 (左)</span> と{' '}
+                  <span className="font-bold text-emerald-400">資源 (右)</span> にダンク！
+                </>
+              )}
+              <br />
+              <span className="text-amber-300 font-bold">
+                {cfg.hoopCount === 4
+                  ? `全${SHIBUYA_META.totalItems}品目出題 · 黄金は +5秒 & 得点2倍`
+                  : `2択 ${SHIBUYA_META.playableCount}品目 · 4択ハードは全${SHIBUYA_META.totalItems}品目`}
+              </span>
+            </>
+          )}
+        </p>
+
+        {/* Interactive mode selector */}
+        <div
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-slate-900/90 border border-white/10 mb-2.5"
+          role="tablist"
+          aria-label="ゲームモード"
+        >
+          {MODES.map((m) => {
+            const active = m === mode;
+            return (
+              <button
+                key={m}
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectMode(m)}
+                className={`py-2 px-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                {MODE_CONFIGS[m].label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="text-xs text-slate-300 text-center mb-5 flex items-center justify-center gap-2">
+          <span>{cfg.sublabel}</span>
+          {bestScore > 0 && (
+            <>
+              <span className="text-slate-500">·</span>
+              <span className="inline-flex items-center gap-1 text-amber-300 font-bold tabular-nums">
+                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                BEST {bestScore}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onOpenCatEditor}
+            className="py-3.5 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:translate-y-0.5 text-white border border-white/15 font-bold text-xs sm:text-sm flex flex-col items-center justify-center leading-tight shadow-[0_5px_0_#0f172a] transition-all cursor-pointer whitespace-nowrap min-w-[92px]"
+          >
+            <Cat className="w-4 h-4 text-amber-300 mb-0.5" aria-hidden="true" />
+            <span>{catName}</span>
+          </button>
+          <button
+            onClick={onStart}
+            className="flex-1 py-3.5 px-6 rounded-xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 text-slate-950 font-black text-lg tracking-wide flex items-center justify-center gap-2 shadow-[0_5px_0_#92400e] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+            試合スタート
+          </button>
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>WASD移動 · Shiftダッシュ · Space拾う/ダンク</span>
+          <button
+            type="button"
+            onClick={onOpenDict}
+            className="shrink-0 inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-bold cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            品目一覧({SHIBUYA_META.totalItems})
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface PauseOverlayProps {
+  isPractice?: boolean;
+  onResume: () => void;
+  onRestart: () => void;
+  onFinish?: () => void;
+  onTitle: () => void;
+}
+
+export function PauseOverlay({ isPractice, onResume, onRestart, onFinish, onTitle }: PauseOverlayProps) {
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060f19]/80 p-4">
+      <div className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#0b1826] p-6 text-center shadow-2xl">
+        <div className="flex items-center justify-center gap-2 text-xl font-black text-white mb-5">
+          <Pause className="w-5 h-5 text-amber-400" aria-hidden="true" />
+          一時停止
+        </div>
+        <div className="flex flex-col gap-2.5">
+          <button
+            onClick={onResume}
+            className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base cursor-pointer whitespace-nowrap"
+          >
+            ゲームに戻る
+          </button>
+          {isPractice && onFinish && (
+            <button
+              onClick={onFinish}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer whitespace-nowrap"
+            >
+              練習を終えて結果を見る
+            </button>
+          )}
+          <button
+            onClick={onRestart}
+            className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm cursor-pointer whitespace-nowrap"
+          >
+            やり直す
+          </button>
+          <button
+            onClick={onTitle}
+            className="w-full py-2.5 px-4 rounded-xl bg-transparent hover:bg-white/5 text-slate-300 font-bold text-sm cursor-pointer whitespace-nowrap"
+          >
+            タイトルへ
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ResultOverlayProps {
+  summary: GameSummary;
+  onReplay: () => void;
+  onTitle: () => void;
+  onOpenDict: () => void;
+  onOpenCostumes: () => void;
+}
+
+export function ResultOverlay({
+  summary,
+  onReplay,
+  onTitle,
+  onOpenDict,
+  onOpenCostumes,
+}: ResultOverlayProps) {
+  const rankColor =
+    summary.rank === 'S+' || summary.rank === 'S'
+      ? 'text-amber-300'
+      : summary.rank === 'A'
+        ? 'text-sky-300'
+        : summary.rank === 'B'
+          ? 'text-emerald-300'
+          : 'text-slate-300';
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060f19]/82 p-4">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1724] p-6 shadow-2xl">
+        <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4 mb-4">
+          <div>
+            <div className="text-xs text-slate-400 font-bold">
+              {MODE_CONFIGS[summary.mode].label}
+              {summary.scoreMult > 1 ? ` (×${summary.scoreMult})` : ''} · 試合終了
+            </div>
+            <div className="flex items-baseline gap-2.5 mt-0.5">
+              <span className="font-num text-4xl font-black text-amber-400 tabular-nums">
+                {summary.score}
+              </span>
+              <span className="text-sm font-bold text-slate-300">点</span>
+            </div>
+            <div className="text-xs text-slate-300 mt-1 tabular-nums">
+              BEST {summary.bestScore}点
+              {summary.isNewRecord && (
+                <span className="ml-2 font-black text-rose-400">NEW RECORD</span>
+              )}
+            </div>
+          </div>
+          <div className="text-center shrink-0">
+            <div className="text-[11px] font-bold text-slate-400">RANK</div>
+            <div className={`font-num text-5xl font-black leading-none ${rankColor}`}>
+              {summary.rank}
+            </div>
+          </div>
+        </div>
+
+        {/* Clean unboxed stats row */}
+        <div className="grid grid-cols-3 gap-3 text-center mb-5 py-2 border-b border-white/10">
+          <div>
+            <div className="text-[11px] text-slate-400">最大コンボ</div>
+            <div className="font-num text-xl font-bold text-white tabular-nums">
+              {summary.maxCombo}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-400">正答率</div>
+            <div className="font-num text-xl font-bold text-emerald-400 tabular-nums">
+              {summary.accuracy}%
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-slate-400">黄金ダンク</div>
+            <div className="font-num text-xl font-bold text-amber-300 tabular-nums">
+              {summary.goldenDunks}
+            </div>
+          </div>
+        </div>
+
+        <div className="text-sm text-slate-300 mb-4 flex items-center justify-between gap-2">
+          <span>よくダンクしたゴミ</span>
+          <span className="font-bold text-white">
+            {summary.topOkItem
+              ? `${summary.topOkItem.name} (${summary.topOkItem.count}回)`
+              : 'なし'}
+          </span>
+        </div>
+
+        {/* Newly unlocked costume banner */}
+        {summary.newlyUnlockedCostumes.length > 0 && (
+          <div className="mb-4 rounded-xl border border-amber-300/60 bg-amber-400/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-black text-amber-300">
+                新しいいしょう開放！
+              </div>
+              <div className="text-sm font-black text-white truncate">
+                {summary.newlyUnlockedCostumes.join(' · ')}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCostumes}
+              className="shrink-0 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+            >
+              着替える
+            </button>
+          </div>
+        )}
+
+        {/* Educational sorting review */}
+        <div className="mb-5">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-xs font-bold text-slate-400">
+              分別振り返り（{SHIBUYA_META.municipality}基準）
+            </span>
+            <button
+              type="button"
+              onClick={onOpenDict}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-300 hover:text-sky-200 cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              全{SHIBUYA_META.totalItems}品目を確認
+            </button>
+          </div>
+          {summary.misses.length === 0 ? (
+            <div className="flex items-center gap-2 text-sm font-bold text-emerald-300 py-2">
+              <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+              {summary.okCount > 0 ? '全問正解！見事な分別プレーでした。' : '次はゴミを拾ってダンクしよう！'}
+            </div>
+          ) : (
+            <ul className="divide-y divide-white/10 text-sm">
+              {summary.misses.map(({ kind, count }) => (
+                <li key={kind.id} className="py-2 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-bold text-white leading-snug">
+                      {kind.name}
+                      <span className="ml-1.5 text-xs font-normal text-slate-400">
+                        ({count}回ミス)
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-300 mt-0.5 leading-relaxed">{kind.tip}</div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-xs font-black text-right leading-tight ${CATEGORY_META[kind.category].textClass}`}
+                  >
+                    正: {CATEGORY_META[kind.category].label}
+                    {kind.officialCategory.startsWith('拠点回収') && (
+                      <div className="text-[10px] font-bold text-slate-400 mt-0.5">
+                        拠点回収あり
+                      </div>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex gap-2.5">
+          <button
+            onClick={onReplay}
+            className="flex-1 py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            もう一回
+          </button>
+          <button
+            onClick={onTitle}
+            className="py-3 px-5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm cursor-pointer whitespace-nowrap"
+          >
+            タイトル
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

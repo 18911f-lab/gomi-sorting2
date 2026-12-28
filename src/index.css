@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --ink: #08111a;
+  --surface: rgba(10, 22, 34, 0.88);
+  --surface-strong: rgba(10, 22, 34, 0.96);
+  --line: rgba(255, 255, 255, 0.16);
+  --burn: #ef4444;
+  --res: #10b981;
+  --gold: #fbbf24;
+  --cyan: #38bdf8;
+  --pink: #fb7185;
+  --font-ui: 'M PLUS Rounded 1c', system-ui, -apple-system, sans-serif;
+  --font-num: 'Orbitron', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink);
+  color: #f8fafc;
+  font-family: var(--font-ui);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.font-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-lines {
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(255, 255, 255, 0.28) 0deg 1.6deg,
+    transparent 1.6deg 13deg
+  );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 46%, black 88%);
+  animation: speedSpin 0.24s linear infinite;
+}
+
+@keyframes speedSpin {
+  to {
+    transform: rotate(13deg);
+  }
+}
+
+.reticle-spin {
+  animation: retSpin 2.6s linear infinite;
+}
+
+.reticle-spin-rev {
+  animation: retSpinRev 1.6s linear infinite;
+}
+
+.reticle-lock {
+  animation: lockPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes retSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes retSpinRev {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(-360deg);
+  }
+}
+
+@keyframes lockPop {
+  0% {
+    transform: translate(-50%, -50%) scale(1.38);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes calloutPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+  35% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(0.95);
+  }
+}
+
+.callout-anim {
+  animation: calloutPop 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes btnReady {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.btn-ready {
+  animation: btnReady 0.7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speed-lines,
+  .reticle-spin,
+  .reticle-spin-rev,
+  .btn-ready {
+    animation: none !important;
+  }
+}
